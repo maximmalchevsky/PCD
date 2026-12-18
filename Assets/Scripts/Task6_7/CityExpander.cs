@@ -5,13 +5,8 @@ namespace Task6_7
 {
     public class CityExpander : MonoBehaviour
     {
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        public static void AutoExpandOnPlay()
-        {
-            if (GameObject.Find("City_Clone_West") != null) return;
-            GameObject holder = new GameObject("CityExpander_Runtime");
-            holder.AddComponent<CityExpander>();
-        }
+        // These source objects make way for the site, but belong in the other blocks.
+        public List<Transform> displacedBySite = new List<Transform>();
 
         void Awake()
         {
@@ -60,6 +55,12 @@ namespace Task6_7
                         GameObject clone = Instantiate(origRoot, blockParent.transform);
                         clone.name = origRoot.name + "_" + blockNames[b];
                         clone.transform.position = origRoot.transform.position + offset;
+
+                        foreach (Transform source in displacedBySite)
+                        {
+                            if (source != null && source.parent == origRoot.transform)
+                                clone.transform.GetChild(source.GetSiblingIndex()).gameObject.SetActive(true);
+                        }
 
                         StripHousePortalsFromClone(clone);
                         RemoveClonesInConstructionZone(clone);
@@ -110,7 +111,7 @@ namespace Task6_7
             }
         }
 
-        private void ExpandGround()
+        public void ExpandGround()
         {
             GameObject ground = GameObject.Find("Ground");
             if (ground != null)

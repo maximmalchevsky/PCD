@@ -116,6 +116,43 @@ namespace Task12_16
             AddBox(verts, norms, uvs, tris, center, new Vector3(width, thickness, length), rot);
         }
 
+        public static Mesh CreateCraneJib()
+        {
+            var vertices = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var uv = new List<Vector2>();
+            var triangles = new List<int>();
+            void Beam(Vector3 start, Vector3 end, float width)
+            {
+                AddBoxBetween(vertices, normals, uv, triangles, start, end, width, width);
+            }
+
+            const float rear = -9f;
+            const float tip = 25f;
+            Beam(new Vector3(0, 1.8f, rear), new Vector3(0, 1.8f, tip), 0.16f);
+            foreach (float x in new[] { -0.5f, 0.5f })
+            {
+                Beam(new Vector3(x, 0.7f, rear), new Vector3(x, 0.7f, tip), 0.16f);
+                for (float z = rear; z < tip; z += 2f)
+                {
+                    Vector3 peak = new Vector3(0, 1.8f, z + 1f);
+                    Beam(new Vector3(x, 0.7f, z), peak, 0.1f);
+                    Beam(peak, new Vector3(x, 0.7f, z + 2f), 0.1f);
+                }
+            }
+            for (float z = rear; z <= tip; z += 2f)
+                Beam(new Vector3(-0.5f, 0.7f, z), new Vector3(0.5f, 0.7f, z), 0.1f);
+            foreach (float z in new[] { -8f, 10f, 22f })
+                Beam(new Vector3(0, 5.7f, 0), new Vector3(0, 1.8f, z), 0.075f);
+
+            Mesh mesh = new Mesh { name = "Crane_Jib_Truss" };
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetUVs(0, uv);
+            mesh.SetTriangles(triangles, 0);
+            return mesh;
+        }
+
         public static void AddCylinder(List<Vector3> verts, List<Vector3> norms, List<Vector2> uvs, List<int> tris,
             Vector3 center, float radius, float height, int segments, Quaternion rot)
         {
@@ -717,6 +754,79 @@ namespace Task12_16
             mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        // Cross-sections of the scoop. +Y runs toward the teeth and -Z faces out.
+        public static Mesh CreateBucketFill()
+        {
+            const int rows = 18, sides = 28;
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            var uv = new List<Vector2>();
+            for (int j = 0; j <= rows; j++)
+            {
+                float v = j / (float)rows;
+                float arch = Mathf.Sqrt(Mathf.Clamp01(4f * v * (1f - v)));
+                for (int i = 0; i < sides; i++)
+                {
+                    float angle = 2f * Mathf.PI * i / sides;
+                    float x = Mathf.Cos(angle);
+                    float z = Mathf.Sin(angle);
+                    // A broad, nearly flat top, rounded where it meets the shell.
+                    float width = Mathf.Sign(x) * Mathf.Pow(Mathf.Abs(x), 0.53f);
+                    float noise = Mathf.PerlinNoise(width * 6f, v * 13f) - 0.5f;
+                    float depth = z > 0 ? z * 0.37f : -Mathf.Pow(-z, 0.44f) * 0.31f + 0.13f * noise;
+                    vertices.Add(new Vector3(0.42f * width, 1.18f * (v - 0.5f), depth * arch));
+                    uv.Add(new Vector2(width * 0.4f, v));
+                    if (j == 0) continue;
+                    int a = (j - 1) * sides + i, b = (j - 1) * sides + (i + 1) % sides;
+                    triangles.AddRange(new[] { a, a + sides, b, b, a + sides, b + sides });
+                }
+            }
+            var mesh = new Mesh { name = "Bucket_Fill" };
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uv);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            return mesh;
+        }
+
+        // A low mound with a flat base, sized to its container by the caller.
+        public static Mesh CreateSoilHeap()
+        {
+            const int segments = 24;
+            const int rings = 6;
+            var vertices = new List<Vector3> { Vector3.up };
+            var triangles = new List<int>();
+            var uv = new List<Vector2> { Vector2.one * 0.5f };
+            for (int ring = 1; ring <= rings; ring++)
+            {
+                float radius = (float)ring / rings;
+                int start = vertices.Count;
+                for (int i = 0; i < segments; i++)
+                {
+                    float angle = i * 2f * Mathf.PI / segments;
+                    float x = radius * Mathf.Cos(angle);
+                    float z = radius * Mathf.Sin(angle);
+                    float height = (1f - radius * radius) * (0.92f + 0.18f * Mathf.PerlinNoise(x * 7f, z * 7f));
+                    vertices.Add(new Vector3(x, height, z));
+                    uv.Add(new Vector2(x, z));
+                    int current = start + i;
+                    int next = start + (i + 1) % segments;
+                    if (ring == 1) triangles.AddRange(new[] { 0, next, current });
+                    else
+                    {
+                        triangles.AddRange(new[] { current - segments, next, current,
+                            current - segments, next - segments, next });
+                    }
+                }
+            }
+            Mesh mesh = new Mesh { name = "Soil_Heap" };
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uv);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
             return mesh;
         }
 

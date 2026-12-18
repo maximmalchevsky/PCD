@@ -25,8 +25,80 @@ namespace Task12_16
 
         protected Rigidbody vehicleRb;
 
+        // World Y at which the vehicle rests on the ground at spawn; used by anti-bounce clamps
+        protected float restGroundY;
+
+        private readonly RaycastHit[] groundHits = new RaycastHit[24];
+        private readonly float[] samples = new float[10];
+
+        // Find a supporting plane along both wheel/track lines. A hollow between
+        // contact points can be bridged, while a ridge raises the undercarriage.
+        protected void FollowTerrain(float drive, float turn, bool tracked, bool dozer = false, float sideways = 0f)
+        {
+            Vector3 axis = vehicleRb.rotation * (tracked ? Vector3.right : Vector3.forward);
+            Vector3 forward = Vector3.ProjectOnPlane(axis, Vector3.up).normalized;
+            Vector3 lateral = Vector3.Cross(Vector3.up, forward);
+            float run = tracked ? 1.56f : dozer ? 1.32f : 2.98f;
+            float halfWidth = tracked ? 1.04f : 1.07f;
+            float rideHeight = tracked || dozer ? 0f : 0.03f;
+            Vector3 velocity = forward * drive + lateral * sideways;
+            Vector3 centre = vehicleRb.position + velocity * Time.fixedDeltaTime;
+            float pitch = 0f, roll = 0f;
+            int valid = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float along = (i % 5 - 2) * 0.5f;
+                float side = i < 5 ? -1f : 1f;
+                Vector3 point = centre + forward * (along * run) + lateral * (side * halfWidth);
+                int hits = Physics.RaycastNonAlloc(point + Vector3.up * 1.35f, Vector3.down,
+                    groundHits, 8f, ~0, QueryTriggerInteraction.Ignore);
+                float y = float.NegativeInfinity;
+                for (int k = 0; k < hits; k++)
+                {
+                    RaycastHit hit = groundHits[k];
+                    if (hit.rigidbody != null || hit.normal.y < 0.55f) continue;
+                    y = Mathf.Max(y, hit.point.y);
+                }
+                samples[i] = y;
+                if (float.IsNegativeInfinity(y)) continue;
+                valid++;
+                pitch += (y - centre.y) * along;
+                roll += (y - centre.y) * side;
+            }
+
+            pitch = Mathf.Clamp(pitch / (5f * run), -0.62f, 0.62f);
+            roll = Mathf.Clamp(roll / (10f * halfWidth), -0.48f, 0.48f);
+            float support = float.NegativeInfinity;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float along = (i % 5 - 2) * 0.5f;
+                float side = i < 5 ? -1f : 1f;
+                support = Mathf.Max(support, samples[i] - along * run * pitch - side * halfWidth * roll);
+            }
+
+            Vector3 normal = (Vector3.up - forward * pitch - lateral * roll).normalized;
+            Vector3 heading = Quaternion.AngleAxis(turn * Time.fixedDeltaTime, Vector3.up) * forward;
+            // Preserve the compass bearing on a cross-slope. Orthogonal projection
+            // would turn the vehicle downhill a little more on every physics tick.
+            Vector3 tangent = (heading - Vector3.up * (Vector3.Dot(heading, normal) / normal.y)).normalized;
+            Quaternion attitude = Quaternion.LookRotation(tracked ? Vector3.Cross(tangent, normal) : tangent, normal);
+            vehicleRb.angularVelocity = Vector3.zero;
+            vehicleRb.MoveRotation(Quaternion.RotateTowards(vehicleRb.rotation, attitude, 85f * Time.fixedDeltaTime));
+            float vertical = valid == 0 ? vehicleRb.linearVelocity.y + Physics.gravity.y * Time.fixedDeltaTime
+                : Mathf.Clamp((support + rideHeight - centre.y) * 18f, -5f, 5f);
+            vehicleRb.useGravity = false;
+            vehicleRb.linearVelocity = velocity + Vector3.up * vertical;
+        }
+
+        protected virtual void OnEnable()
+        {
+            // Static fields reset on a script reload while the occupied cab survives.
+            if (isPlayerInside) activeVehicle = this;
+        }
+
         protected virtual void Start()
         {
+            restGroundY = transform.position.y;
             vehicleRb = GetComponent<Rigidbody>();
             if (vehicleRb != null)
             {
@@ -72,6 +144,7 @@ namespace Task12_16
 
         protected virtual void Update()
         {
+            if (DieselInspection.InputBlocked) return;
             if (playerObj == null)
             {
                 FindPlayerReferences();
@@ -106,6 +179,8 @@ namespace Task12_16
         {
             if (activeVehicle != null && activeVehicle != this) return;
 
+            var cameras = Object.FindAnyObjectByType<Task4_5.CameraController>();
+            if (cameras != null && cameras.GetActiveIndex() != 0) cameras.SwitchTo(0);
             activeVehicle = this;
             isPlayerInside = true;
 
@@ -195,6 +270,7 @@ namespace Task12_16
 
         protected virtual void OnGUI()
         {
+            if (DieselInspection.InputBlocked) return;
             float cx = Screen.width * 0.5f;
 
             if (!isPlayerInside)

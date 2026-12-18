@@ -46,6 +46,7 @@ namespace Task8_11
 
         void Update()
         {
+            if (Task12_16.DieselInspection.InputBlocked) return;
             if (playerTransform == null || playerCC == null)
             {
                 FindPlayer();
@@ -126,6 +127,7 @@ namespace Task8_11
 
         void OnGUI()
         {
+            if (Task12_16.DieselInspection.InputBlocked) return;
             PlayerInteraction pi = playerTransform != null ? playerTransform.GetComponentInChildren<PlayerInteraction>() : null;
             bool isAimingItem = pi != null && pi.IsTargetingItem();
 

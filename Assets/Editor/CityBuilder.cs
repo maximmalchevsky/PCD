@@ -1070,8 +1070,115 @@ namespace CityEditor
             camManager.UpdateActiveCamera();
 
             EditorSceneManager.SaveScene(scene, "Assets/Scenes/task4_5.unity");
+            PrepareConstructionDistrict();
             EditorSceneManager.SaveScene(scene, "Assets/Scenes/task6_7.unity");
             Debug.Log("Full City Scene with Kenney Expansion Built and Saved Successfully!");
+        }
+
+        public static void PrepareConstructionDistrict()
+        {
+            var environment = GameObject.Find("--- ENVIRONMENT ---").transform;
+            var details = GameObject.Find("--- STREET DETAILS & PROPS ---").transform;
+            var greenery = GameObject.Find("--- GREENERY (TREES & BUSHES) ---").transform;
+            var buildings = GameObject.Find("--- COMMERCIAL BUILDINGS & SKYSCRAPERS ---").transform;
+            var roads = GameObject.Find("--- ROADS & SIDEWALKS ---").transform;
+            var cameras = Object.FindAnyObjectByType<CameraController>();
+            var expander = environment.GetComponent<CityExpander>();
+            if (expander == null) expander = environment.gameObject.AddComponent<CityExpander>();
+            expander.ExpandGround();
+
+            foreach (Transform plant in greenery)
+            {
+                Vector3 pos = plant.position;
+                float side = Mathf.Sign(pos.x);
+                pos.x = side * 14.8f;
+                if (plant.name == "Tree_Foliage") pos.y = 0f;
+                plant.position = pos;
+            }
+
+            foreach (Transform prop in details)
+            {
+                float height = prop.name switch
+                {
+                    "road-sign-stop" or "road-sign-warning" => 2.45f,
+                    "road-sign-street" => 2.85f,
+                    "construction-cone" => 0.7f,
+                    "construction-barrier" => 1f,
+                    "electricity-pole" => 5.2f,
+                    "dumpster" => 1.25f,
+                    "detail-parasol-a" or "detail-parasol-b" => 2.3f,
+                    _ => 0f
+                };
+                if (height <= 0f) continue;
+                bool sign = prop.name.StartsWith("road-sign-");
+                if (prop.name == "electricity-pole")
+                {
+                    prop.rotation = Quaternion.Euler(0f, 90f, 0f);
+                    prop.position = new Vector3(-34f, 0f, prop.position.z);
+                }
+                if (prop.name == "road-sign-stop")
+                {
+                    Vector3 pos = prop.position;
+                    prop.position = new Vector3(Mathf.Sign(pos.x) * (Mathf.Abs(pos.x) > 10f ? 25f : 3f),
+                        pos.y, Mathf.Sign(pos.z) * 13f);
+                }
+                FitStreetProp(prop, height, sign ? 0.16f : 0f);
+            }
+            foreach (Transform lamp in environment)
+            {
+                if (lamp.name != "light-curved") continue;
+                Vector3 pos = lamp.position;
+                // Keep lamp posts on the pavement, clear of the transverse streets.
+                if (Mathf.Approximately(Mathf.Abs(pos.z) % 32f, 16f))
+                    pos.z -= Mathf.Sign(pos.z) * 6f;
+                lamp.position = pos;
+                float roadCenter = Mathf.Round(pos.x / 22f) * 22f;
+                lamp.rotation = Quaternion.Euler(0f, pos.x > roadCenter ? 90f : -90f, 0f);
+                FitStreetProp(lamp, 4.8f, 0.16f);
+                var bulb = lamp.Find("LampLight");
+                if (bulb != null)
+                    bulb.position = lamp.position + Vector3.up * 4.45f - lamp.forward * 1.25f;
+            }
+
+            // Keep the template for the other blocks, including the road under the entrance.
+            Bounds lot = new Bounds(new Vector3(-50f, 10f, 20f), new Vector3(40f, 40f, 44f));
+            Bounds entrance = new Bounds(new Vector3(-27f, 0f, 19f), new Vector3(5.8f, 2f, 9.5f));
+            foreach (var group in new[] { buildings, roads, details })
+            {
+                foreach (Transform child in group)
+                {
+                    if (!child.gameObject.activeSelf) continue;
+                    if (child.name.StartsWith("StopLine")) continue;
+                    var renderer = child.GetComponentInChildren<Renderer>();
+                    if (renderer == null) continue;
+                    if (!lot.Intersects(renderer.bounds) && !entrance.Intersects(renderer.bounds)) continue;
+                    child.gameObject.SetActive(false);
+                    expander.displacedBySite.Add(child);
+                }
+            }
+
+            Task12_16.ConstructionSiteBuilder.BuildSiteInEditor();
+            if (cameras.transform.Find("Construction_Camera") == null)
+            {
+                var view = new GameObject("Construction_Camera").AddComponent<Camera>();
+                view.transform.SetParent(cameras.transform, false);
+                view.transform.position = new Vector3(-16f, 26f, -16f);
+                view.transform.LookAt(new Vector3(-50f, 7f, 20f));
+                view.gameObject.AddComponent<AudioListener>();
+                view.gameObject.SetActive(false);
+                System.Array.Resize(ref cameras.cameras, cameras.cameras.Length + 1);
+                System.Array.Resize(ref cameras.cameraNames, cameras.cameras.Length);
+                cameras.cameras[cameras.cameras.Length - 1] = view;
+                cameras.cameraNames[cameras.cameras.Length - 1] = "Стройка";
+            }
+        }
+
+        private static void FitStreetProp(Transform prop, float height, float surface)
+        {
+            var renderer = prop.GetComponentInChildren<Renderer>(true);
+            if (renderer == null || renderer.bounds.size.y < 0.001f) return;
+            prop.localScale *= height / renderer.bounds.size.y;
+            prop.position += Vector3.up * (surface - renderer.bounds.min.y);
         }
 
         private static Transform[] CreateLoopWaypoints(string parentName, Transform parent, Vector3[] positions)

@@ -18,6 +18,8 @@ namespace Task4_5
 
         void Update()
         {
+            if (Task12_16.DieselInspection.InputBlocked) return;
+            if (Task12_16.VehicleBase.GetActiveVehicle() != null) return;
             bool toggleKey = Input.GetKeyDown(KeyCode.V) || Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.Tab);
             int pressedNum = -1;
             for (int k = 0; k < 9; k++)
@@ -112,20 +114,25 @@ namespace Task4_5
 
         void OnGUI()
         {
+            if (Task12_16.DieselInspection.InputBlocked) return;
+            if (Task12_16.VehicleBase.GetActiveVehicle() != null) return;
             if (cameras == null || cameras.Length == 0) return;
-            float btnWidth = 110f;
-            float totalWidth = Mathf.Min(Screen.width - 20f, cameras.Length * btnWidth + 10f);
-            GUILayout.BeginArea(new Rect(Screen.width - totalWidth - 10f, 10f, totalWidth, 38f));
-            GUILayout.BeginHorizontal();
+            const float gap = 5f;
+            const float margin = 20f;
+            Rect safe = Screen.safeArea;
+            float available = Mathf.Max(1f, safe.width - margin * 2f);
+            int columns = Mathf.Clamp(Mathf.FloorToInt((available + gap) / 150f), 1, cameras.Length);
+            float width = Mathf.Min(154f, (available + gap) / columns - gap);
+            float left = safe.xMax - margin - columns * (width + gap) + gap;
+            float top = Screen.height - safe.yMax + 32f;
+            GUIStyle style = new GUIStyle(GUI.skin.button) { fontSize = 15, wordWrap = true };
             for (int i = 0; i < cameras.Length; i++)
             {
                 string title = (cameraNames != null && i < cameraNames.Length) ? cameraNames[i] : ("Кам " + (i + 1));
-                if (title.Length > 11) title = title.Substring(0, 10) + "..";
-                string btnText = (i + 1) + ": " + title + " [" + (i + 1) + "]";
-                if (GUILayout.Button(btnText, GUILayout.Height(30))) SwitchTo(i);
+                Rect button = new Rect(left + (i % columns) * (width + gap), top + (i / columns) * 43f, width, 38f);
+                style.fontStyle = activeIndex == i ? FontStyle.Bold : FontStyle.Normal;
+                if (GUI.Button(button, $"[{i + 1}] {title}", style)) SwitchTo(i);
             }
-            GUILayout.EndHorizontal();
-            GUILayout.EndArea();
         }
     }
 }

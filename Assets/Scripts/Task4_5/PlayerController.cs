@@ -42,6 +42,7 @@ namespace Task4_5
 
         void Update()
         {
+            if (Task12_16.DieselInspection.InputBlocked) return;
             if (controller == null || !controller.enabled) return;
 
             if (cameraTransform == null || playerCamera == null)

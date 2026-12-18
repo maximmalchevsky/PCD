@@ -72,10 +72,17 @@ namespace Task12_16
             if (cableRenderer != null)
             {
                 cableRenderer.positionCount = 2;
-                cableRenderer.startWidth = 0.035f;
-                cableRenderer.endWidth = 0.035f;
-                cableRenderer.material = new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
-                cableRenderer.material.color = new Color(0.2f, 0.2f, 0.22f);
+                cableRenderer.startWidth = 0.05f;
+                cableRenderer.endWidth = 0.05f;
+                if (cableRenderer.sharedMaterial == null)
+                {
+                    cableRenderer.sharedMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"))
+                    {
+                        color = new Color(0.2f, 0.2f, 0.22f)
+                    };
+                }
+                cableRenderer.SetPosition(0, trolley.position);
+                cableRenderer.SetPosition(1, hook.position);
             }
 
             if (hookCamera != null)
@@ -167,7 +174,7 @@ namespace Task12_16
             currentCableLength = Mathf.Clamp(currentCableLength + winchInput * winchSpeed * Time.deltaTime, minCableLength, maxCableLength);
 
             if (jib != null) jib.localRotation = Quaternion.Euler(0f, currentJibYaw, 0f);
-            if (trolley != null) trolley.localPosition = new Vector3(0f, 0f, currentTrolleyDist);
+            if (trolley != null) trolley.localPosition = new Vector3(0f, trolley.localPosition.y, currentTrolleyDist);
             if (hook != null && trolley != null)
             {
                 hook.position = trolley.position + Vector3.down * currentCableLength;

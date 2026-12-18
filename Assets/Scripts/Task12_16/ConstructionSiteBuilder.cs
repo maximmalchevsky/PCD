@@ -6,25 +6,34 @@ namespace Task12_16
 {
     public class ConstructionSiteBuilder : MonoBehaviour
     {
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        public static void AutoBuildOnPlay()
-        {
-            if (GameObject.Find("--- CONSTRUCTION SITE (TASKS 12-16) ---") != null) return;
-            GameObject holder = new GameObject("ConstructionSite_Runtime");
-            holder.AddComponent<ConstructionSiteBuilder>();
-        }
-
 #if UNITY_EDITOR
         [UnityEditor.MenuItem("City/Build Construction Site")]
         public static void BuildSiteInEditor()
         {
-            GameObject existing = GameObject.Find("--- CONSTRUCTION SITE (TASKS 12-16) ---");
-            if (existing != null) DestroyImmediate(existing);
-            GameObject holder = new GameObject("ConstructionSite_EditorTemp");
-            ConstructionSiteBuilder builder = holder.AddComponent<ConstructionSiteBuilder>();
-            builder.BuildFullSite();
-            DestroyImmediate(holder);
-            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene());
+            if (Application.isPlaying) return;
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            const string siteName = "--- CONSTRUCTION SITE (TASKS 12-16) ---";
+            GameObject previous = System.Array.Find(scene.GetRootGameObjects(), obj => obj.name == siteName);
+            var engine = previous != null ? previous.GetComponent<ConstructionSiteBuilder>()?.enginePrefab : null;
+            if (previous != null) UnityEditor.Undo.DestroyObjectImmediate(previous);
+
+            GameObject site = new GameObject(siteName);
+            site.transform.position = new Vector3(-50f, 0.20f, 20f);
+            var builder = site.AddComponent<ConstructionSiteBuilder>();
+            builder.enginePrefab = engine ?? UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ServiceModule/RearDiesel.prefab");
+            builder.LoadAssetsAndMaterials();
+            builder.BuildGroundSlab(site.transform);
+            builder.BuildRoadAccessApron(site.transform);
+            var perimeter = new GameObject("Perimeter");
+            perimeter.transform.SetParent(site.transform, false);
+            builder.BuildPerimeterEnclosure(perimeter.transform);
+            builder.BuildExcavationPit(site.transform);
+            builder.BuildFoundationUnderConstruction(site.transform);
+            builder.BuildSitePropsAndDumpsters(site.transform);
+            builder.BuildTowerCrane(site.transform);
+
+            UnityEditor.Undo.RegisterCreatedObjectUndo(site, "Build construction site");
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(scene);
         }
 #endif
 
@@ -34,160 +43,93 @@ namespace Task12_16
         private Material matYellow;
         private Material matOrange;
         private Material matDarkMetal;
-        private Material matSand;
         private Material matRock;
         private Material matBrick;
         private Material matWood;
         private Material matGlass;
         private Material matVehicles;
-        private Material matTrain;
         private Material matEnvironment;
 
-        private GameObject prefabDozer;
-        private GameObject prefabTractor;
-        private GameObject prefabTruckFlat;
-        private GameObject prefabCarriageDirt;
+        [Tooltip("Optional engine, centred at its mounting feet. Local +Z faces the service hatch.")]
+        public GameObject enginePrefab;
         private GameObject prefabFence;
         private GameObject prefabBarrier;
         private GameObject prefabCone;
         private GameObject prefabLight;
         private GameObject prefabDumpster;
-        private GameObject prefabContainerBlue;
-        private GameObject prefabContainerRed;
-        private GameObject prefabFlatbed;
         private GameObject prefabDebrisBolt;
-        private GameObject prefabDebrisNut;
         private GameObject prefabDebrisPlate;
-        private GameObject prefabDebrisTire;
-        private GameObject prefabWheelTractorFront;
-        private GameObject prefabWheelTractorBack;
-        private GameObject prefabWheelTruck;
-        private GameObject prefabElectricityPole;
         private Mesh sharedClayBrickMesh;
         private Mesh sharedConcreteBlockMesh;
-
-        void Awake()
-        {
-            GameObject existing = GameObject.Find("--- CONSTRUCTION SITE (TASKS 12-16) ---");
-            if (existing != null) Destroy(existing);
-            BuildFullSite();
-        }
+        private Task4_5.CameraController cameras;
+        private ExcavatorController excavator;
+        private DumpTruckController hauler;
+        private BulldozerController dozerDriver;
+        private Renderer gateSign;
 
         void Start()
         {
-            PurgeForeignObjectsInZone();
-        }
-
-        public static bool IsInConstructionZone(Vector3 pos)
-        {
-            return pos.x >= -75f && pos.x <= -25f && pos.z >= -5f && pos.z <= 45f;
-        }
-
-        public void PurgeForeignObjectsInZone()
-        {
-            GameObject site = GameObject.Find("--- CONSTRUCTION SITE (TASKS 12-16) ---");
-            Transform siteTransform = site != null ? site.transform : null;
-
-            Bounds zoneBounds = new Bounds(new Vector3(-50f, 10f, 20f), new Vector3(50f, 40f, 50f));
-            Renderer[] allRenderers = Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude);
-            for (int i = 0; i < allRenderers.Length; i++)
-            {
-                Renderer r = allRenderers[i];
-                if (r == null) continue;
-                if (siteTransform != null && r.transform.IsChildOf(siteTransform)) continue;
-                if (r.gameObject.name == "Ground" || r.gameObject.name.Contains("Terrain")) continue;
-                if (r.GetComponentInParent<CharacterController>() != null) continue;
-
-                if (zoneBounds.Intersects(r.bounds) || IsInConstructionZone(r.bounds.center) || IsInConstructionZone(r.transform.position))
-                {
-                    Transform root = r.transform;
-                    while (root.parent != null && root.parent.parent != null &&
-                           !root.parent.name.StartsWith("---") && !root.parent.name.StartsWith("City_Clone"))
-                    {
-                        root = root.parent;
-                    }
-                    Destroy(root.gameObject);
-                }
-            }
-
-            Task6_7.CarAgent[] cars = Object.FindObjectsByType<Task6_7.CarAgent>(FindObjectsInactive.Exclude);
-            for (int i = 0; i < cars.Length; i++)
-            {
-                if (cars[i] != null && IsInConstructionZone(cars[i].transform.position))
-                {
-                    Destroy(cars[i].gameObject);
-                }
-            }
-
-            Task6_7.PedestrianAgent[] peds = Object.FindObjectsByType<Task6_7.PedestrianAgent>(FindObjectsInactive.Exclude);
-            for (int i = 0; i < peds.Length; i++)
-            {
-                if (peds[i] != null && IsInConstructionZone(peds[i].transform.position))
-                {
-                    Destroy(peds[i].gameObject);
-                }
-            }
-        }
-
-        public void BuildFullSite()
-        {
+            // The site and pit already exist. Spawn loose cargo after DiggableEarth.Awake.
             LoadAssetsAndMaterials();
+            SpawnGranularCargo(transform);
+            BuildBulldozer(transform);
+            BuildDumpTruck(transform);
+            BuildExcavator(transform);
+            IgnoreChassisCollisionsWithCargo(transform);
+            cameras = Object.FindAnyObjectByType<Task4_5.CameraController>();
+            excavator = GetComponentInChildren<ExcavatorController>();
+            hauler = GetComponentInChildren<DumpTruckController>();
+            dozerDriver = GetComponentInChildren<BulldozerController>();
+            gateSign = GetComponentInChildren<TextMesh>()?.GetComponent<Renderer>();
+        }
 
-            GameObject siteRoot = new GameObject("--- CONSTRUCTION SITE (TASKS 12-16) ---");
-            siteRoot.transform.position = new Vector3(-50f, 0.20f, 20f);
+        void LateUpdate()
+        {
+            if (DieselInspection.InputBlocked) return;
+            // The default TextMesh shader draws through objects even from behind the sign.
+            if (gateSign == null || gateSign.name != "Gate_Sign") return;
+            VehicleBase driver = VehicleBase.GetActiveVehicle();
+            Camera view = driver != null ? driver.vehicleCamera : Camera.main;
+            if (view != null)
+                gateSign.enabled = Vector3.Dot(view.transform.position - gateSign.transform.position, gateSign.transform.forward) < 0f;
+        }
 
-            BuildGroundSlab(siteRoot.transform);
-            BuildRoadAccessApron(siteRoot.transform);
-            BuildPerimeterEnclosure(siteRoot.transform);
-            BuildExcavationPit(siteRoot.transform);
-            BuildFoundationUnderConstruction(siteRoot.transform);
-            BuildSitePropsAndDumpsters(siteRoot.transform);
-            SpawnGranularCargo(siteRoot.transform);
+        void OnGUI()
+        {
+            if (DieselInspection.InputBlocked) return;
+            if (cameras == null || cameras.GetActiveIndex() != 4 || VehicleBase.GetActiveVehicle() != null) return;
+            float x = Screen.width * 0.5f;
+            float y = Screen.height - 155f;
+            var style = new GUIStyle(GUI.skin.button) { fontSize = 17, fontStyle = FontStyle.Bold };
+            float w = Mathf.Min(206f, (Screen.width - 30f) / 3f);
+            if (excavator != null && GUI.Button(new Rect(x - 1.5f * w - 6, y, w, 44), "Экскаватор", style))
+                excavator.EnterVehicle();
+            if (hauler != null && GUI.Button(new Rect(x - 0.5f * w, y, w, 44), "Самосвал", style))
+                hauler.EnterVehicle();
+            if (dozerDriver != null && GUI.Button(new Rect(x + 0.5f * w + 6, y, w, 44), "Бульдозер", style))
+                dozerDriver.EnterVehicle();
+            if (excavator)
+            {
+                if (GUI.Button(new Rect(x - 235, y + 50, 228, 38), "Двигатель в разрезе  [B]", style))
+                    excavator.Inspection.Open();
+                if (GUI.Button(new Rect(x + 7, y + 50, 228, 38), excavator.IgnitionLabel, style))
+                    excavator.ToggleIgnition();
+            }
+        }
 
-            BuildBulldozer(siteRoot.transform);
-            BuildDumpTruck(siteRoot.transform);
-            BuildExcavator(siteRoot.transform);
-            BuildTowerCrane(siteRoot.transform);
-            IgnoreChassisCollisionsWithCargo(siteRoot.transform);
+        private static void RemoveCollider(Collider collider)
+        {
+            if (collider == null) return;
+            if (Application.isPlaying) Destroy(collider);
+            else DestroyImmediate(collider);
         }
 
         private void LoadAssetsAndMaterials()
         {
-            try
-            {
-                string resDir = Application.dataPath + "/Resources";
-                if (!System.IO.File.Exists(System.IO.Path.Combine(resDir, "excavator-bucket.obj")))
-                {
-                    ConstructionMeshFactory.ExportAllConstructionAssets(resDir);
-                }
-            }
-            catch { }
-
             Shader litShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
 
             Texture2D dirtColorTex = Resources.Load<Texture2D>("dirt_color");
-            if (dirtColorTex == null)
-            {
-                string p = System.IO.Path.Combine(Application.dataPath, "Resources", "dirt_color.jpg");
-                if (System.IO.File.Exists(p))
-                {
-                    dirtColorTex = new Texture2D(2, 2);
-                    dirtColorTex.LoadImage(System.IO.File.ReadAllBytes(p));
-                    dirtColorTex.wrapMode = TextureWrapMode.Repeat;
-                }
-            }
-
             Texture2D dirtNormTex = Resources.Load<Texture2D>("dirt_normal");
-            if (dirtNormTex == null)
-            {
-                string p = System.IO.Path.Combine(Application.dataPath, "Resources", "dirt_normal.jpg");
-                if (System.IO.File.Exists(p))
-                {
-                    dirtNormTex = new Texture2D(2, 2);
-                    dirtNormTex.LoadImage(System.IO.File.ReadAllBytes(p));
-                    dirtNormTex.wrapMode = TextureWrapMode.Repeat;
-                }
-            }
 
             matDirt = CreateMat("Mat_Site_Dirt", litShader, Color.white, 0.08f, 0f);
             if (dirtColorTex != null)
@@ -203,28 +145,7 @@ namespace Task12_16
             }
 
             Texture2D brickColorTex = Resources.Load<Texture2D>("brick_color");
-            if (brickColorTex == null)
-            {
-                string p = System.IO.Path.Combine(Application.dataPath, "Resources", "brick_color.jpg");
-                if (System.IO.File.Exists(p))
-                {
-                    brickColorTex = new Texture2D(2, 2);
-                    brickColorTex.LoadImage(System.IO.File.ReadAllBytes(p));
-                    brickColorTex.wrapMode = TextureWrapMode.Repeat;
-                }
-            }
-
             Texture2D brickNormTex = Resources.Load<Texture2D>("brick_normal");
-            if (brickNormTex == null)
-            {
-                string p = System.IO.Path.Combine(Application.dataPath, "Resources", "brick_normal.jpg");
-                if (System.IO.File.Exists(p))
-                {
-                    brickNormTex = new Texture2D(2, 2);
-                    brickNormTex.LoadImage(System.IO.File.ReadAllBytes(p));
-                    brickNormTex.wrapMode = TextureWrapMode.Repeat;
-                }
-            }
 
             matBrick = CreateMat("Mat_Site_Brick", litShader, new Color(0.92f, 0.40f, 0.28f), 0.12f, 0f);
             if (brickColorTex != null)
@@ -240,28 +161,7 @@ namespace Task12_16
             }
 
             Texture2D concreteColorTex = Resources.Load<Texture2D>("concrete_block_color");
-            if (concreteColorTex == null)
-            {
-                string p = System.IO.Path.Combine(Application.dataPath, "Resources", "concrete_block_color.jpg");
-                if (System.IO.File.Exists(p))
-                {
-                    concreteColorTex = new Texture2D(2, 2);
-                    concreteColorTex.LoadImage(System.IO.File.ReadAllBytes(p));
-                    concreteColorTex.wrapMode = TextureWrapMode.Repeat;
-                }
-            }
-
             Texture2D concreteNormTex = Resources.Load<Texture2D>("concrete_block_normal");
-            if (concreteNormTex == null)
-            {
-                string p = System.IO.Path.Combine(Application.dataPath, "Resources", "concrete_block_normal.jpg");
-                if (System.IO.File.Exists(p))
-                {
-                    concreteNormTex = new Texture2D(2, 2);
-                    concreteNormTex.LoadImage(System.IO.File.ReadAllBytes(p));
-                    concreteNormTex.wrapMode = TextureWrapMode.Repeat;
-                }
-            }
 
             matConcrete = CreateMat("Mat_Site_Concrete", litShader, new Color(0.70f, 0.70f, 0.72f), 0.15f, 0.02f);
             matConcreteBlock = CreateMat("Mat_Site_ConcreteBlock", litShader, new Color(0.78f, 0.78f, 0.80f), 0.15f, 0.02f);
@@ -280,7 +180,6 @@ namespace Task12_16
             matYellow = CreateMat("Mat_Site_Yellow", litShader, new Color(0.96f, 0.65f, 0.04f), 0.18f, 0.05f);
             matOrange = CreateMat("Mat_Site_Orange", litShader, new Color(0.95f, 0.45f, 0.05f), 0.20f, 0.05f);
             matDarkMetal = CreateMat("Mat_Site_DarkMetal", litShader, new Color(0.18f, 0.19f, 0.21f), 0.25f, 0.65f);
-            matSand = CreateMat("Mat_Site_Sand", litShader, new Color(0.82f, 0.71f, 0.46f), 0.08f, 0f);
             matRock = CreateMat("Mat_Site_Rock", litShader, new Color(0.48f, 0.49f, 0.51f), 0.12f, 0f);
             matWood = CreateMat("Mat_Site_Wood", litShader, new Color(0.58f, 0.42f, 0.26f), 0.15f, 0f);
 
@@ -295,33 +194,18 @@ namespace Task12_16
             matGlass.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
 
             matVehicles = Resources.Load<Material>("Mat_Vehicles");
-            matTrain = Resources.Load<Material>("Mat_TrainKit");
             matEnvironment = Resources.Load<Material>("Mat_Environment");
 
             if (matVehicles == null) matVehicles = matYellow;
-            if (matTrain == null) matTrain = matOrange;
             if (matEnvironment == null) matEnvironment = matDarkMetal;
 
-            prefabDozer = Resources.Load<GameObject>("tractor-shovel");
-            prefabTractor = Resources.Load<GameObject>("tractor");
-            prefabTruckFlat = Resources.Load<GameObject>("truck-flat");
-            prefabCarriageDirt = Resources.Load<GameObject>("train-carriage-dirt") ?? Resources.Load<GameObject>("carriage-dirt");
             prefabFence = Resources.Load<GameObject>("construction-fence");
             prefabBarrier = Resources.Load<GameObject>("construction-barrier");
             prefabCone = Resources.Load<GameObject>("construction-cone");
             prefabLight = Resources.Load<GameObject>("construction-light");
             prefabDumpster = Resources.Load<GameObject>("dumpster");
-            prefabContainerBlue = Resources.Load<GameObject>("train-carriage-container-blue") ?? Resources.Load<GameObject>("container-blue");
-            prefabContainerRed = Resources.Load<GameObject>("train-carriage-container-red") ?? Resources.Load<GameObject>("container-red");
-            prefabFlatbed = Resources.Load<GameObject>("train-carriage-flatbed");
             prefabDebrisBolt = Resources.Load<GameObject>("debris-bolt");
-            prefabDebrisNut = Resources.Load<GameObject>("debris-nut");
             prefabDebrisPlate = Resources.Load<GameObject>("debris-plate-a");
-            prefabDebrisTire = Resources.Load<GameObject>("debris-tire");
-            prefabWheelTractorFront = Resources.Load<GameObject>("wheel-tractor-front");
-            prefabWheelTractorBack = Resources.Load<GameObject>("wheel-tractor-back");
-            prefabWheelTruck = Resources.Load<GameObject>("wheel-truck");
-            prefabElectricityPole = Resources.Load<GameObject>("electricity-pole");
         }
 
         private Material CreateMat(string name, Shader shader, Color color, float smoothness, float metallic)
@@ -404,18 +288,27 @@ namespace Task12_16
             GameObject apron = GameObject.CreatePrimitive(PrimitiveType.Cube);
             apron.name = "Road_Access_Apron";
             apron.transform.SetParent(root, false);
-            apron.transform.localPosition = new Vector3(20.5f, -0.08f, 0f);
-            apron.transform.localRotation = Quaternion.Euler(0f, 0f, -4.5f);
-            apron.transform.localScale = new Vector3(4.8f, 0.28f, 9.5f);
+            // Slab edge at local x=19, street edge at x=26. Match the top surface at both ends.
+            const float run = 7f;
+            const float drop = 0.38f;
+            const float thickness = 0.24f;
+            apron.transform.localRotation = Quaternion.Euler(0f, 0f, -Mathf.Atan2(drop, run) * Mathf.Rad2Deg);
+            apron.transform.localPosition = new Vector3(22.5f, 0.01f, 0f) - apron.transform.up * (thickness / 2f);
+            apron.transform.localScale = new Vector3(Mathf.Sqrt(run * run + drop * drop), thickness, 7.5f);
             apron.GetComponent<Renderer>().sharedMaterial = matConcrete;
 
             GameObject rampStripe = GameObject.CreatePrimitive(PrimitiveType.Cube);
             rampStripe.name = "Yellow_Access_Stripe";
             rampStripe.transform.SetParent(apron.transform, false);
-            rampStripe.transform.localPosition = new Vector3(0.48f, 0.51f, 0f);
+            rampStripe.transform.localPosition = new Vector3(0.45f, 0.525f, 0f);
             rampStripe.transform.localScale = new Vector3(0.08f, 0.05f, 0.95f);
             rampStripe.GetComponent<Renderer>().sharedMaterial = matYellow;
-            Object.Destroy(rampStripe.GetComponent<Collider>());
+            RemoveCollider(rampStripe.GetComponent<Collider>());
+
+            CreateWall("Gate_Sidewalk_North", root, new Vector3(24.2f, -0.12f, 14.875f),
+                new Vector3(3.6f, 0.16f, 22.25f), matConcrete);
+            CreateWall("Gate_Sidewalk_South", root, new Vector3(24.2f, -0.12f, -4.875f),
+                new Vector3(3.6f, 0.16f, 2.25f), matConcrete);
         }
 
         private GameObject CreateWall(string name, Transform parent, Vector3 pos, Vector3 scale, Material mat)
@@ -451,7 +344,7 @@ namespace Task12_16
 
             for (int i = 0; i < count; i++)
             {
-                Vector3 p = Vector3.Lerp(start, end, (float)i / count) + dir * 1.1f;
+                Vector3 p = Vector3.Lerp(start, end, (i + 0.5f) / count);
 
                 if (prefabFence != null)
                 {
@@ -460,10 +353,18 @@ namespace Task12_16
                     fence.transform.localPosition = p;
                     fence.transform.localRotation = rot;
                     ApplyMaterialRecursively(fence, matEnvironment);
+
+                    // Kenney fence is ~0.38 x 0.18 m: stretch one panel to span the gap (length along local Z) and 2 m high
+                    Bounds fb = GetRendererBounds(fence.GetComponentsInChildren<Renderer>());
+                    float panelLen = Mathf.Max(Mathf.Abs(Vector3.Dot(fb.size, dir)), 0.01f);
+                    float lenScale = (dist / count) / panelLen;
+                    float heightScale = 2.0f / Mathf.Max(fb.size.y, 0.01f);
+                    fence.transform.localScale = new Vector3(lenScale, heightScale, lenScale);
+                    SnapToGround(fence, 0.20f);
+
                     BoxCollider col = fence.GetComponent<BoxCollider>();
                     if (col == null) col = fence.AddComponent<BoxCollider>();
-                    col.size = new Vector3(0.15f, 2.0f, 2.2f);
-                    col.center = new Vector3(0f, 1.0f, 0f);
+                    FitBoxColliderToRenderers(fence);
                 }
                 else
                 {
@@ -478,17 +379,56 @@ namespace Task12_16
             }
         }
 
+        // targetBottomY is in the parent's local space (site root sits at y=0.20, so slab top is local 0.20)
         private void SnapToGround(GameObject obj, float targetBottomY = 0.20f)
         {
             if (obj == null) return;
             Renderer[] rends = obj.GetComponentsInChildren<Renderer>();
             if (rends != null && rends.Length > 0)
             {
-                Bounds b = rends[0].bounds;
-                for (int r = 1; r < rends.Length; r++) b.Encapsulate(rends[r].bounds);
-                float delta = targetBottomY - b.min.y;
-                obj.transform.position += Vector3.up * delta;
+                Bounds b = GetRendererBounds(rends);
+                float worldTargetY = obj.transform.parent != null
+                    ? obj.transform.parent.TransformPoint(0f, targetBottomY, 0f).y
+                    : targetBottomY;
+                obj.transform.position += Vector3.up * (worldTargetY - b.min.y);
             }
+        }
+
+        private static Bounds GetRendererBounds(Renderer[] rends)
+        {
+            Bounds b = rends[0].bounds;
+            for (int r = 1; r < rends.Length; r++) b.Encapsulate(rends[r].bounds);
+            return b;
+        }
+
+        // Uniformly rescales a (tiny) Kenney prop so its visual height matches a real-world size in metres
+        private static void FitToHeight(GameObject obj, float targetHeight)
+        {
+            Renderer[] rends = obj.GetComponentsInChildren<Renderer>();
+            if (rends == null || rends.Length == 0) return;
+            float h = GetRendererBounds(rends).size.y;
+            if (h < 0.0001f) return;
+            obj.transform.localScale *= targetHeight / h;
+        }
+
+        // Resizes the root BoxCollider to wrap the visual meshes (in the object's local space)
+        private static void FitBoxColliderToRenderers(GameObject obj)
+        {
+            BoxCollider col = obj.GetComponent<BoxCollider>();
+            Renderer[] rends = obj.GetComponentsInChildren<Renderer>();
+            if (col == null || rends == null || rends.Length == 0) return;
+            Bounds wb = GetRendererBounds(rends);
+            Bounds lb = new Bounds(obj.transform.InverseTransformPoint(wb.center), Vector3.zero);
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 corner = new Vector3(
+                    (i & 1) == 0 ? wb.min.x : wb.max.x,
+                    (i & 2) == 0 ? wb.min.y : wb.max.y,
+                    (i & 4) == 0 ? wb.min.z : wb.max.z);
+                lb.Encapsulate(obj.transform.InverseTransformPoint(corner));
+            }
+            col.center = lb.center;
+            col.size = lb.size;
         }
 
         private void BuildGateWarningBarriers(Transform root)
@@ -497,8 +437,8 @@ namespace Task12_16
             {
                 new Vector3(18.2f, 0.20f, 4.6f),
                 new Vector3(18.2f, 0.20f, -4.6f),
-                new Vector3(16.0f, 0.20f, 3.0f),
-                new Vector3(16.0f, 0.20f, -3.0f)
+                new Vector3(16.0f, 0.20f, 4.6f),
+                new Vector3(16.0f, 0.20f, -4.6f)
             };
 
             for (int i = 0; i < barrierPositions.Length; i++)
@@ -510,7 +450,7 @@ namespace Task12_16
                     bar.name = "Construction_Barrier_" + i;
                     bar.transform.localPosition = barrierPositions[i];
                     bar.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
-                    bar.transform.localScale = Vector3.one * 2.8f;
+                    FitToHeight(bar, 1.0f);
                     ApplyMaterialRecursively(bar, matEnvironment);
 
                     MeshFilter mf = bar.GetComponentInChildren<MeshFilter>();
@@ -540,9 +480,10 @@ namespace Task12_16
 
             Vector3[] conePositions = new Vector3[]
             {
-                new Vector3(17.2f, 0.20f, 1.6f),
-                new Vector3(17.2f, 0.20f, -1.6f),
-                new Vector3(14.8f, 0.20f, 0f)
+                new Vector3(18.4f, 0.20f, 3.6f),
+                new Vector3(18.4f, 0.20f, -3.6f),
+                new Vector3(15.8f, 0.20f, 3.6f),
+                new Vector3(15.8f, 0.20f, -3.6f)
             };
 
             for (int i = 0; i < conePositions.Length; i++)
@@ -552,9 +493,10 @@ namespace Task12_16
                     GameObject cone = Instantiate(prefabCone, root);
                     cone.name = "Traffic_Cone_" + i;
                     cone.transform.localPosition = conePositions[i];
-                    cone.transform.localScale = Vector3.one * 3.2f;
+                    FitToHeight(cone, 0.75f);
                     ApplyMaterialRecursively(cone, matEnvironment);
                     if (cone.GetComponent<Collider>() == null) cone.AddComponent<BoxCollider>();
+                    FitBoxColliderToRenderers(cone);
                     SnapToGround(cone, 0.20f);
                 }
                 else
@@ -574,7 +516,7 @@ namespace Task12_16
         {
             GameObject board = new GameObject("Site_Information_Board");
             board.transform.SetParent(root, false);
-            board.transform.localPosition = new Vector3(18.2f, 0.20f, 8.0f);
+            board.transform.localPosition = new Vector3(19.65f, -0.20f, 8.5f);
             board.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
 
             GameObject postL = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -600,7 +542,18 @@ namespace Task12_16
             textPlate.transform.localPosition = new Vector3(0f, 2.4f, -0.05f);
             textPlate.transform.localScale = new Vector3(3.3f, 1.5f, 0.02f);
             textPlate.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-            Object.Destroy(textPlate.GetComponent<Collider>());
+            RemoveCollider(textPlate.GetComponent<Collider>());
+
+            var lettering = new GameObject("Gate_Sign").AddComponent<TextMesh>();
+            lettering.transform.SetParent(board.transform, false);
+            lettering.transform.localPosition = new Vector3(0f, 2.4f, -0.07f);
+            lettering.anchor = TextAnchor.MiddleCenter;
+            lettering.alignment = TextAlignment.Center;
+            lettering.fontSize = 84;
+            lettering.characterSize = 0.037f;
+            lettering.fontStyle = FontStyle.Bold;
+            lettering.color = Color.white;
+            lettering.text = "СТРОЙПЛОЩАДКА\n←  ВЪЕЗД";
         }
 
         private void BuildFloodlights(Transform root)
@@ -620,7 +573,8 @@ namespace Task12_16
                     pole = Instantiate(prefabLight, root);
                     pole.name = "Construction_Light_Tower_" + i;
                     pole.transform.localPosition = floodlightPos[i];
-                    pole.transform.localScale = Vector3.one * 1.5f;
+                    FitToHeight(pole, 1.1f); // Kenney "construction-light" is a warning-lamp barrel, not a mast
+                    SnapToGround(pole, 0.20f);
                     ApplyMaterialRecursively(pole, matEnvironment);
                 }
                 else
@@ -635,7 +589,10 @@ namespace Task12_16
 
                 GameObject lightObj = new GameObject("Light_Source");
                 lightObj.transform.SetParent(pole.transform, false);
-                lightObj.transform.localPosition = new Vector3(0f, 4.2f, 0f);
+                // Floodlight at least 5 m above the slab (or at the top of a taller procedural pole), independent of prefab scale
+                Bounds poleBounds = GetRendererBounds(pole.GetComponentsInChildren<Renderer>());
+                lightObj.transform.position = new Vector3(pole.transform.position.x,
+                    Mathf.Max(poleBounds.max.y - 0.2f, poleBounds.min.y + 5f), pole.transform.position.z);
                 Light l = lightObj.AddComponent<Light>();
                 l.type = LightType.Spot;
                 l.range = 38f;
@@ -654,23 +611,27 @@ namespace Task12_16
                 dump1.name = "Site_Dumpster_1";
                 dump1.transform.localPosition = new Vector3(13.5f, 0.20f, 15.0f);
                 dump1.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
-                dump1.transform.localScale = Vector3.one * 1.6f;
+                FitToHeight(dump1, 1.4f);
+                SnapToGround(dump1, 0.20f);
                 ApplyMaterialRecursively(dump1, matEnvironment);
                 if (dump1.GetComponent<Collider>() == null) dump1.AddComponent<BoxCollider>();
+                FitBoxColliderToRenderers(dump1);
 
                 GameObject dump2 = Instantiate(prefabDumpster, root);
                 dump2.name = "Site_Dumpster_2";
                 dump2.transform.localPosition = new Vector3(13.5f, 0.20f, 12.0f);
                 dump2.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
-                dump2.transform.localScale = Vector3.one * 1.6f;
+                FitToHeight(dump2, 1.4f);
+                SnapToGround(dump2, 0.20f);
                 ApplyMaterialRecursively(dump2, matEnvironment);
                 if (dump2.GetComponent<Collider>() == null) dump2.AddComponent<BoxCollider>();
+                FitBoxColliderToRenderers(dump2);
             }
 
             Vector3[] debrisSpots = new Vector3[]
             {
                 new Vector3(11.5f, 0.22f, 8.5f),
-                new Vector3(9.5f, 0.22f, -11.5f),
+                new Vector3(12.5f, 0.22f, -14.5f),
                 new Vector3(-12.5f, 0.22f, 12.5f)
             };
 
@@ -683,8 +644,7 @@ namespace Task12_16
                     dp.transform.localPosition = debrisSpots[i];
                     dp.transform.localScale = Vector3.one * 1.5f;
                     ApplyMaterialRecursively(dp, matVehicles);
-                    Collider c = dp.GetComponent<Collider>();
-                    if (c != null) Object.Destroy(c);
+                    RemoveCollider(dp.GetComponent<Collider>());
                 }
                 if (prefabDebrisBolt != null)
                 {
@@ -693,8 +653,7 @@ namespace Task12_16
                     db.transform.localPosition = debrisSpots[i] + new Vector3(0.4f, 0f, 0.3f);
                     db.transform.localScale = Vector3.one * 1.5f;
                     ApplyMaterialRecursively(db, matVehicles);
-                    Collider c = db.GetComponent<Collider>();
-                    if (c != null) Object.Destroy(c);
+                    RemoveCollider(db.GetComponent<Collider>());
                 }
             }
         }
@@ -716,6 +675,7 @@ namespace Task12_16
             de.matDirt = matDirt;
             de.matRock = matRock;
             pit.GetComponent<MeshRenderer>().sharedMaterial = matDirt;
+            de.BuildInitialTerrainGrid();
         }
 
         private void BuildFoundationUnderConstruction(Transform root)
@@ -755,7 +715,7 @@ namespace Task12_16
                     rebar.transform.localPosition = new Vector3(rx, 0.72f, rz);
                     rebar.transform.localScale = new Vector3(0.06f, 0.38f, 0.06f);
                     rebar.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-                    Object.Destroy(rebar.GetComponent<Collider>());
+                    RemoveCollider(rebar.GetComponent<Collider>());
                 }
             }
         }
@@ -857,36 +817,15 @@ namespace Task12_16
 
         private GameObject CreateSoilChunk(string name, Transform parent, Vector3 localPos, Quaternion localRot, int seed, float size = 0.46f)
         {
-            GameObject chunk = null;
-            string modelName = stoneModelNames[Mathf.Abs(seed) % stoneModelNames.Length];
-            GameObject prefab = Resources.Load<GameObject>(modelName);
-
-            if (prefab != null)
-            {
-                chunk = Instantiate(prefab, parent);
-                chunk.name = name;
-                chunk.transform.localPosition = localPos;
-                chunk.transform.localRotation = localRot;
-                chunk.transform.localScale = Vector3.one * (size * 1.8f);
-                StripColliders(chunk);
-                ApplyMaterialRecursively(chunk, matDirt);
-            }
-            else
-            {
-                chunk = new GameObject(name);
-                chunk.transform.SetParent(parent, false);
-                chunk.transform.localPosition = localPos;
-                chunk.transform.localRotation = localRot;
-
-                MeshFilter mf = chunk.AddComponent<MeshFilter>();
-                mf.sharedMesh = ConstructionMeshFactory.CreateSoilChunkMesh(seed, size);
-
-                MeshRenderer mr = chunk.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = matDirt;
-            }
-
-            MeshCollider mc = chunk.GetComponentInChildren<MeshCollider>();
-            if (mc == null) mc = chunk.AddComponent<MeshCollider>();
+            var chunk = new GameObject(name);
+            chunk.transform.SetParent(parent, false);
+            chunk.transform.localPosition = localPos;
+            chunk.transform.localRotation = localRot;
+            var mesh = ConstructionMeshFactory.CreateSoilChunkMesh(seed, size);
+            chunk.AddComponent<MeshFilter>().sharedMesh = mesh;
+            chunk.AddComponent<MeshRenderer>().sharedMaterial = matDirt;
+            MeshCollider mc = chunk.AddComponent<MeshCollider>();
+            mc.sharedMesh = mesh;
             mc.convex = true;
 
             PhysicsMaterial physMat = new PhysicsMaterial("SoilChunkPhysMat")
@@ -947,9 +886,11 @@ namespace Task12_16
                 mr.sharedMaterial = matRock;
             }
 
-            MeshCollider mc = stone.GetComponentInChildren<MeshCollider>();
-            if (mc == null) mc = stone.AddComponent<MeshCollider>();
-            mc.convex = true;
+            // Imported rock meshes are non-readable in standalone builds.
+            var rockMesh = stone.GetComponentInChildren<MeshFilter>();
+            var mc = rockMesh.gameObject.AddComponent<BoxCollider>();
+            mc.center = rockMesh.sharedMesh.bounds.center;
+            mc.size = rockMesh.sharedMesh.bounds.size * 0.9f;
 
             PhysicsMaterial physMat = new PhysicsMaterial("QuarryStonePhysMat")
             {
@@ -989,35 +930,35 @@ namespace Task12_16
                 DiggableEarth.Instance.cargoRoot = cargoRoot.transform;
             }
 
-            // 1. PRIMARY EXCAVATION TRENCH (directly in front of excavator bucket reach!)
+            // Stockpile beside the foundation. Keep the deformable pit clear for the bucket.
             for (int i = 0; i < 22; i++)
             {
-                float rx = Random.Range(-3.0f, 0.2f);
-                float rz = Random.Range(3.4f, 6.6f);
+                float rx = Random.Range(5f, 8.2f);
+                float rz = Random.Range(-13f, -9.8f);
                 float ry = Random.Range(0.24f, 0.44f);
                 CreateSoilChunk("Soil_Chunk_" + i, cargoRoot.transform, new Vector3(rx, ry, rz), Random.rotation, i + 1, Random.Range(0.40f, 0.55f));
             }
 
             for (int i = 0; i < 14; i++)
             {
-                float rx = Random.Range(-3.0f, 0.2f);
-                float rz = Random.Range(3.4f, 6.6f);
+                float rx = Random.Range(5f, 8.2f);
+                float rz = Random.Range(-13f, -9.8f);
                 float ry = Random.Range(0.28f, 0.52f);
                 CreateQuarryStone("Quarry_Stone_" + i, cargoRoot.transform, new Vector3(rx, ry, rz), Random.rotation, i + 1, Random.Range(0.50f, 0.72f));
             }
 
             for (int i = 0; i < 12; i++)
             {
-                float bx = Random.Range(-2.8f, 0.0f);
-                float bz = Random.Range(3.6f, 6.2f);
+                float bx = Random.Range(5.2f, 8f);
+                float bz = Random.Range(-12.8f, -10.2f);
                 float by = 0.22f + (i % 3) * 0.24f;
                 CreateClayBrick("Brick_" + i, cargoRoot.transform, new Vector3(bx, by, bz), Quaternion.Euler(0f, (i % 2) * 90f, 0f));
             }
 
             for (int i = 0; i < 4; i++)
             {
-                float fx = -1.8f + (i % 2) * 1.1f;
-                float fz = 4.2f + (i / 2) * 0.95f;
+                float fx = 6.2f + (i % 2) * 1.1f;
+                float fz = -12.2f + (i / 2) * 0.95f;
                 CreateConcreteBlockFBS("Block_FBS_" + i, cargoRoot.transform, new Vector3(fx, 0.24f, fz), Quaternion.identity);
             }
 
@@ -1224,408 +1165,150 @@ namespace Task12_16
 
         private void BuildBulldozer(Transform root)
         {
-            GameObject dozer = new GameObject("Bulldozer");
+            var dozer = new GameObject("Bulldozer");
             dozer.transform.SetParent(root, false);
-            // Stationed in the northern staging zone, facing west
-            dozer.transform.localPosition = new Vector3(7.2f, 0.22f, 13.5f);
-            dozer.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+            var model = Instantiate(Resources.Load<GameObject>("SiteBulldozer"), dozer.transform, false);
+            model.name = "Model";
+            dozer.transform.localPosition = new Vector3(7.2f, 0.2f, 13.5f);
+            dozer.transform.localRotation = Quaternion.Euler(0, -90, 0);
+            var body = dozer.AddComponent<BoxCollider>();
+            body.center = new Vector3(0, 0.75f, -0.12f);
+            body.size = new Vector3(2.83f, 0.96f, 4.25f);
 
-            // ==========================================
-            // 1. CRAWLER UNDERCARRIAGE
-            // ==========================================
-            GameObject undercarriage = new GameObject("Undercarriage");
-            undercarriage.transform.SetParent(dozer.transform, false);
-            undercarriage.transform.localPosition = Vector3.zero;
+            var tracks = new GameObject("Undercarriage").transform;
+            tracks.SetParent(dozer.transform, false);
+            tracks.localRotation = Quaternion.Euler(0, -90, 0);
+            tracks.localPosition = Vector3.forward * 0.15f;
+            tracks.localScale = new Vector3(0.82f, 1, 1);
+            tracks.gameObject.AddComponent<CrawlerTracks>().Initialize(matDarkMetal);
 
-            // Center carbody chassis
-            GameObject chassis = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            chassis.name = "Chassis_Frame";
-            chassis.transform.SetParent(undercarriage.transform, false);
-            chassis.transform.localPosition = new Vector3(0f, 0.42f, 0f);
-            chassis.transform.localScale = new Vector3(1.7f, 0.45f, 3.4f);
-            chassis.GetComponent<Renderer>().sharedMaterial = matYellow;
-            StripColliders(chassis);
+            var blade = model.transform.Find("bulldozer_blade");
+            var edge = new GameObject("Cutting_Edge").transform;
+            edge.SetParent(dozer.transform, false);
+            edge.localPosition = new Vector3(0, 0.028f, 2.77f);
+            edge.SetParent(blade, true);
+            var push = edge.gameObject.AddComponent<BoxCollider>();
+            push.center = new Vector3(0, 0.67f, -0.17f);
+            push.size = new Vector3(3.38f, 1.22f, 0.26f);
 
-            // Left & Right crawler tracks
-            float[] trackX = new float[] { -1.15f, 1.15f };
-            for (int t = 0; t < 2; t++)
-            {
-                string side = t == 0 ? "Track_L" : "Track_R";
-                float tx = trackX[t];
-
-                GameObject pontoon = new GameObject(side);
-                pontoon.transform.SetParent(undercarriage.transform, false);
-                pontoon.transform.localPosition = new Vector3(tx, 0.38f, 0f);
-
-                // Heavy side frame beam
-                GameObject frame = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                frame.name = "Track_Frame";
-                frame.transform.SetParent(pontoon.transform, false);
-                frame.transform.localPosition = Vector3.zero;
-                frame.transform.localScale = new Vector3(0.55f, 0.58f, 3.8f);
-                frame.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-                StripColliders(frame);
-
-                // Front idler drum
-                GameObject idler = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                idler.name = "Idler_Front";
-                idler.transform.SetParent(pontoon.transform, false);
-                idler.transform.localPosition = new Vector3(0f, 0f, 1.8f);
-                idler.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
-                idler.transform.localScale = new Vector3(0.56f, 0.28f, 0.56f);
-                idler.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-                StripColliders(idler);
-
-                // Rear drive sprocket drum
-                GameObject sprocket = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                sprocket.name = "Sprocket_Rear";
-                sprocket.transform.SetParent(pontoon.transform, false);
-                sprocket.transform.localPosition = new Vector3(0f, 0f, -1.8f);
-                sprocket.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
-                sprocket.transform.localScale = new Vector3(0.56f, 0.28f, 0.56f);
-                sprocket.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-                StripColliders(sprocket);
-
-                // Upper tread
-                GameObject topTread = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                topTread.name = "Tread_Top";
-                topTread.transform.SetParent(pontoon.transform, false);
-                topTread.transform.localPosition = new Vector3(0f, 0.30f, 0f);
-                topTread.transform.localScale = new Vector3(0.60f, 0.08f, 3.7f);
-                topTread.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-                StripColliders(topTread);
-
-                // Lower tread
-                GameObject btmTread = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                btmTread.name = "Tread_Bottom";
-                btmTread.transform.SetParent(pontoon.transform, false);
-                btmTread.transform.localPosition = new Vector3(0f, -0.30f, 0f);
-                btmTread.transform.localScale = new Vector3(0.60f, 0.08f, 3.7f);
-                btmTread.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-                StripColliders(btmTread);
-            }
-
-            // Undercarriage base box collider
-            BoxCollider baseCol = dozer.AddComponent<BoxCollider>();
-            baseCol.size = new Vector3(2.9f, 0.68f, 3.9f);
-            baseCol.center = new Vector3(0f, 0.42f, 0f);
-
-            // ==========================================
-            // 2. ENGINE HOOD & OPERATOR CAB
-            // ==========================================
-            GameObject hood = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            hood.name = "Engine_Hood";
-            hood.transform.SetParent(dozer.transform, false);
-            hood.transform.localPosition = new Vector3(0f, 0.95f, 0.65f);
-            hood.transform.localScale = new Vector3(1.5f, 0.95f, 1.8f);
-            hood.GetComponent<Renderer>().sharedMaterial = matYellow;
-            StripColliders(hood);
-
-            GameObject exhaust = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            exhaust.name = "Exhaust_Pipe";
-            exhaust.transform.SetParent(dozer.transform, false);
-            exhaust.transform.localPosition = new Vector3(0.55f, 1.65f, 0.35f);
-            exhaust.transform.localScale = new Vector3(0.12f, 0.65f, 0.12f);
-            exhaust.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-            StripColliders(exhaust);
-
-            GameObject grille = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            grille.name = "Radiator_Grille";
-            grille.transform.SetParent(dozer.transform, false);
-            grille.transform.localPosition = new Vector3(0f, 0.95f, 1.56f);
-            grille.transform.localScale = new Vector3(1.3f, 0.8f, 0.06f);
-            grille.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-            StripColliders(grille);
-
-            GameObject cab = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            cab.name = "Operator_Cab";
-            cab.transform.SetParent(dozer.transform, false);
-            cab.transform.localPosition = new Vector3(0f, 1.45f, -0.65f);
-            cab.transform.localScale = new Vector3(1.55f, 1.25f, 1.45f);
-            cab.GetComponent<Renderer>().sharedMaterial = matYellow;
-            StripColliders(cab);
-
-            GameObject windshield = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            windshield.name = "Cab_Windshield";
-            windshield.transform.SetParent(cab.transform, false);
-            windshield.transform.localPosition = new Vector3(0f, 0.12f, 0.51f);
-            windshield.transform.localScale = new Vector3(0.85f, 0.65f, 0.05f);
-            windshield.GetComponent<Renderer>().sharedMaterial = matGlass;
-            StripColliders(windshield);
-
-            GameObject cabRoof = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            cabRoof.name = "Cab_Roof";
-            cabRoof.transform.SetParent(cab.transform, false);
-            cabRoof.transform.localPosition = new Vector3(0f, 0.52f, 0f);
-            cabRoof.transform.localScale = new Vector3(1.08f, 0.10f, 1.08f);
-            cabRoof.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-            StripColliders(cabRoof);
-
-            GameObject ripper = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            ripper.name = "Rear_Ripper_Beam";
-            ripper.transform.SetParent(dozer.transform, false);
-            ripper.transform.localPosition = new Vector3(0f, 0.55f, -1.95f);
-            ripper.transform.localScale = new Vector3(1.8f, 0.20f, 0.35f);
-            ripper.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-            StripColliders(ripper);
-
-            for (int r = 0; r < 3; r++)
-            {
-                GameObject shank = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                shank.name = "Ripper_Shank_" + r;
-                shank.transform.SetParent(ripper.transform, false);
-                shank.transform.localPosition = new Vector3(-0.65f + r * 0.65f, -0.32f, 0f);
-                shank.transform.localScale = new Vector3(0.12f, 0.65f, 0.16f);
-                shank.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-                StripColliders(shank);
-            }
-
-            // ==========================================
-            // 3. FRONT BULLDOZER BLADE (MOLDBOARD)
-            // ==========================================
-            GameObject bladeAssembly = new GameObject("Blade_Assembly");
-            bladeAssembly.transform.SetParent(dozer.transform, false);
-            bladeAssembly.transform.localPosition = new Vector3(0f, 0.22f, 2.15f);
-
-            float[] armX = new float[] { -0.95f, 0.95f };
-            for (int a = 0; a < 2; a++)
-            {
-                GameObject pushArm = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                pushArm.name = "Push_Arm_" + a;
-                pushArm.transform.SetParent(bladeAssembly.transform, false);
-                pushArm.transform.localPosition = new Vector3(armX[a], 0.15f, -0.55f);
-                pushArm.transform.localScale = new Vector3(0.16f, 0.22f, 1.25f);
-                pushArm.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-                StripColliders(pushArm);
-            }
-
-            GameObject blade = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            blade.name = "Blade_Moldboard";
-            blade.transform.SetParent(bladeAssembly.transform, false);
-            blade.transform.localPosition = new Vector3(0f, 0.42f, 0.15f);
-            blade.transform.localScale = new Vector3(3.2f, 0.95f, 0.30f);
-            blade.GetComponent<Renderer>().sharedMaterial = matYellow;
-            StripColliders(blade);
-
-            GameObject cuttingEdge = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            cuttingEdge.name = "Cutting_Edge";
-            cuttingEdge.transform.SetParent(blade.transform, false);
-            cuttingEdge.transform.localPosition = new Vector3(0f, -0.48f, 0.05f);
-            cuttingEdge.transform.localScale = new Vector3(1.0f, 0.12f, 0.20f);
-            cuttingEdge.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-            StripColliders(cuttingEdge);
-
-            for (int sp = 0; sp < 2; sp++)
-            {
-                GameObject sidePlate = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                sidePlate.name = "Side_Wing_" + sp;
-                sidePlate.transform.SetParent(blade.transform, false);
-                sidePlate.transform.localPosition = new Vector3(sp == 0 ? -0.49f : 0.49f, 0f, 0.15f);
-                sidePlate.transform.localScale = new Vector3(0.04f, 0.95f, 0.40f);
-                sidePlate.GetComponent<Renderer>().sharedMaterial = matYellow;
-                StripColliders(sidePlate);
-            }
-
-            BoxCollider bladeCol = bladeAssembly.AddComponent<BoxCollider>();
-            bladeCol.size = new Vector3(3.25f, 0.95f, 0.45f);
-            bladeCol.center = new Vector3(0f, 0.42f, 0.15f);
-
-            PhysicsMaterial bladePhysMat = new PhysicsMaterial("BladePhysMat")
-            {
-                dynamicFriction = 0.15f,
-                staticFriction = 0.25f,
-                bounciness = 0.02f
-            };
-            bladeCol.sharedMaterial = bladePhysMat;
-
-            // ==========================================
-            // 4. CAMERA & CONTROLLER
-            // ==========================================
-            GameObject camObj = new GameObject("Bulldozer_Camera");
-            camObj.transform.SetParent(dozer.transform, false);
-            camObj.transform.localPosition = new Vector3(0f, 3.4f, -4.8f);
-            camObj.transform.localRotation = Quaternion.Euler(18f, 0f, 0f);
-            Camera cam = camObj.AddComponent<Camera>();
+            var cam = new GameObject("Bulldozer_Camera").AddComponent<Camera>();
+            cam.transform.SetParent(dozer.transform, false);
+            cam.transform.localPosition = new Vector3(4.5f, 6.4f, -6.4f);
+            cam.transform.LookAt(dozer.transform.TransformPoint(0, 0.65f, 1.45f));
             cam.enabled = false;
-
-            GameObject exitObj = new GameObject("Exit_Point");
-            exitObj.transform.SetParent(dozer.transform, false);
-            exitObj.transform.localPosition = new Vector3(2.4f, 0f, -0.6f);
-
-            BulldozerController bc = dozer.AddComponent<BulldozerController>();
-            bc.bladeTransform = bladeAssembly.transform;
-            bc.wheels = null;
-            bc.vehicleCamera = cam;
-            bc.exitTransform = exitObj.transform;
-            bc.bladeMin = 0.05f;
-            bc.bladeMax = 1.25f;
-            bc.bladeSpeed = 0.85f;
+            var exit = new GameObject("Exit_Point").transform;
+            exit.SetParent(dozer.transform, false);
+            exit.localPosition = new Vector3(2.35f, 0, -0.7f);
+            var driver = dozer.AddComponent<BulldozerController>();
+            driver.bladeTransform = blade;
+            driver.edge = edge;
+            driver.vehicleCamera = cam;
+            driver.exitTransform = exit;
         }
 
         private void BuildDumpTruck(Transform root)
         {
-            GameObject truck = null;
+            var truck = Instantiate(Resources.Load<GameObject>("Hauler/DumpTruck"), root);
+            truck.name = "Dump_Truck";
+            var chassis = truck.transform;
+            chassis.localPosition = new Vector3(8.15f, 0.23f, -0.55f);
+            chassis.localRotation = Quaternion.Euler(0, 90, 0);
+            var bed = chassis.Find("bed");
 
-            if (prefabTruckFlat != null)
+            void AddBox(Transform parent, Vector3 center, Vector3 size)
             {
-                truck = Instantiate(prefabTruckFlat, root);
-                truck.name = "Dump_Truck";
-                truck.transform.localPosition = new Vector3(7.2f, 0.22f, -11.5f);
-                truck.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
-                truck.transform.localScale = Vector3.one * 1.6f;
-                ApplyMaterialRecursively(truck, matVehicles);
-                StripColliders(truck);
-            }
-            else
-            {
-                truck = new GameObject("Dump_Truck");
-                truck.transform.SetParent(root, false);
-                truck.transform.localPosition = new Vector3(8.0f, 0.22f, -13.0f);
-                truck.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
-
-                GameObject chassis = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                chassis.name = "Frame_Chassis";
-                chassis.transform.SetParent(truck.transform, false);
-                chassis.transform.localPosition = new Vector3(0f, 0.5f, 0f);
-                chassis.transform.localScale = new Vector3(2.1f, 0.5f, 5.8f);
-                chassis.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
+                var box = parent.gameObject.AddComponent<BoxCollider>();
+                box.center = center;
+                box.size = size;
             }
 
-            // Cab collider ONLY (covers front driver cab, NEVER overlaps the dump bed!)
-            BoxCollider cabCol = truck.AddComponent<BoxCollider>();
-            cabCol.size = new Vector3(2.2f, 1.8f, 1.6f);
-            cabCol.center = new Vector3(0f, 0.95f, 1.85f);
+            AddBox(chassis, new Vector3(0, 0.72f, -0.1f), new Vector3(2.62f, 0.85f, 7.3f));
+            AddBox(chassis, new Vector3(0, 1.95f, 3.13f), new Vector3(2.6f, 2.5f, 3.1f));
+            AddBox(bed, new Vector3(0, 0, 2.72f), new Vector3(2.82f, 0.2f, 4.9f));
+            AddBox(bed, new Vector3(0, 0.9f, 5.2f), new Vector3(2.85f, 1.65f, 0.18f));
+            foreach (float side in new[] { -1.44f, 1.44f })
+                AddBox(bed, new Vector3(side, 0.8f, 2.5f), new Vector3(0.14f, 1.52f, 5.55f));
+            var lip = new GameObject("Rear_Lip").transform;
+            lip.SetParent(bed, false);
+            lip.localPosition = new Vector3(0, 0.28f, -0.1f);
+            lip.localRotation = Quaternion.Euler(29, 0, 0);
+            AddBox(lip, Vector3.zero, new Vector3(2.82f, 0.14f, 1.12f));
 
-            // Find existing 4 wheels from the model
-            List<Transform> frontWheels = new List<Transform>();
-            List<Transform> rearWheels = new List<Transform>();
+            var camera = new GameObject("Truck_Camera").AddComponent<Camera>();
+            camera.transform.SetParent(chassis, false);
+            camera.transform.localPosition = new Vector3(0, 6.8f, -12);
+            camera.transform.localRotation = Quaternion.Euler(23, 0, 0);
+            camera.enabled = false;
+            var exit = new GameObject("Exit_Point").transform;
+            exit.SetParent(chassis, false);
+            exit.localPosition = new Vector3(-2.2f, 0, 1.9f);
+            var driver = truck.AddComponent<DumpTruckController>();
+            driver.dumpBed = bed;
+            driver.frontWheels = new[] { chassis.Find("front_frame/wheel_FL"), chassis.Find("front_frame/wheel_FR") };
+            driver.rearWheels = new[] { chassis.Find("wheel_ML"), chassis.Find("wheel_MR"),
+                                       chassis.Find("wheel_RL"), chassis.Find("wheel_RR") };
+            driver.vehicleCamera = camera;
+            driver.exitTransform = exit;
+            driver.interactRadius = 4.5f;
+        }
 
-            Transform wfl = FindChildDeep(truck.transform, "wheel-front-left");
-            Transform wfr = FindChildDeep(truck.transform, "wheel-front-right");
-            Transform wbl = FindChildDeep(truck.transform, "wheel-back-left");
-            Transform wbr = FindChildDeep(truck.transform, "wheel-back-right");
-
-            if (wfl != null) { frontWheels.Add(wfl); StripColliders(wfl.gameObject); }
-            if (wfr != null) { frontWheels.Add(wfr); StripColliders(wfr.gameObject); }
-            if (wbl != null) { rearWheels.Add(wbl); StripColliders(wbl.gameObject); }
-            if (wbr != null) { rearWheels.Add(wbr); StripColliders(wbr.gameObject); }
-
-            // Rear hinge placed at the very rear of the frame (Z = -1.9f)
-            GameObject bedPivot = new GameObject("Dump_Bed_Pivot");
-            bedPivot.transform.SetParent(truck.transform, false);
-            bedPivot.transform.localPosition = new Vector3(0f, 0.95f, -1.9f);
-
-            GameObject dumpBed = new GameObject("Dump_Bed_Body");
-            dumpBed.transform.SetParent(bedPivot.transform, false);
-            dumpBed.transform.localPosition = Vector3.zero;
-
-            PhysicsMaterial bedPhysMat = new PhysicsMaterial("BedCargoMat")
+        private void BuildEngineBay(Transform turret, ExcavatorController controller)
+        {
+            foreach (var part in new[] { "Engine", "Cube.026", "Cube.027", "Vert.010" })
             {
-                dynamicFriction = 0.2f,
-                staticFriction = 0.25f,
-                bounciness = 0f,
-                bounceCombine = PhysicsMaterialCombine.Minimum,
-                frictionCombine = PhysicsMaterialCombine.Average
-            };
+                Transform cover = turret.Find(part);
+                if (cover != null) cover.gameObject.SetActive(false);
+            }
+            // The matching housing and hatch are split from the original TurnAxis/Cube.
+            var housing = turret.Find("Cube").GetComponent<MeshFilter>();
+            housing.sharedMesh = Resources.Load<Mesh>("ExcavatorHousing");
+            foreach (string part in new[] { "CameraBodyCenter", "CameraMountCenter", "CameraLegCenter", "CameraEnclosureCenter", "LensCenter" })
+            {
+                var cameraPart = turret.Find(part);
+                if (cameraPart != null) cameraPart.localPosition += Vector3.up * 0.1f;
+            }
+            var bay = new GameObject("Engine_Bay").transform;
+            bay.SetParent(turret, false);
+            bay.localPosition = new Vector3(-2.07f, 0.13f, -0.04f);
+            bay.localRotation = Quaternion.Euler(0, -90, 0);
+            void Panel(Transform parent, string name, Vector3 center, Vector3 size, Material material)
+            {
+                GameObject panel = CreateWall(name, parent, center, size, material);
+                RemoveCollider(panel.GetComponent<Collider>());
+            }
+            Panel(bay, "Tray", new Vector3(0, -0.012f, 0), new Vector3(1.95f, 0.042f, 1.31f), matDarkMetal);
+            Panel(bay, "Ceiling", new Vector3(0, 0.84f, 0), new Vector3(1.95f, 0.042f, 1.31f), matDarkMetal);
+            Panel(bay, "Firewall", new Vector3(0, 0.415f, -0.63f), new Vector3(1.95f, 0.84f, 0.052f), matDarkMetal);
+            foreach (int side in new[] { -1, 1 })
+            {
+                Panel(bay, "Side", new Vector3(side * 0.957f, 0.415f, -0.012f), new Vector3(0.04f, 0.83f, 1.25f), matDarkMetal);
+                Panel(bay, "Rail", new Vector3(0, 0.043f, 0.31f * side), new Vector3(1.77f, 0.064f, 0.102f), matConcrete);
+                Panel(bay, "Hinge", new Vector3(0.5f * side, 0.83f, 0.73f), new Vector3(0.2f, 0.052f, 0.07f), matDarkMetal);
+                foreach (int end in new[] { -1, 1 })
+                    Panel(bay, "Mount_Pad", new Vector3(0.63f * end, 0.084f, 0.31f * side), new Vector3(0.18f, 0.018f, 0.14f), matDarkMetal);
+            }
+            var mount = new GameObject("Engine_Mount").transform;
+            mount.SetParent(bay, false);
+            mount.localPosition = Vector3.up * 0.093f;
+            if (enginePrefab != null) Instantiate(enginePrefab, mount, false);
 
-            // Bed Floor (holds cargo directly on the floor with NO floating invisible colliders!)
-            GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            floor.name = "Bed_Floor";
-            floor.transform.SetParent(dumpBed.transform, false);
-            floor.transform.localPosition = new Vector3(0f, 0.08f, 1.6f);
-            floor.transform.localScale = new Vector3(2.1f, 0.14f, 3.2f);
-            floor.GetComponent<Renderer>().sharedMaterial = matOrange;
-            StripColliders(floor);
-            BoxCollider bedFloorCol = floor.AddComponent<BoxCollider>();
-            bedFloorCol.size = new Vector3(2.1f, 0.14f, 3.2f);
-            bedFloorCol.center = Vector3.zero;
-            bedFloorCol.sharedMaterial = bedPhysMat;
-
-            // Bed Left Wall
-            GameObject wallL = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            wallL.name = "Bed_Wall_Left";
-            wallL.transform.SetParent(dumpBed.transform, false);
-            wallL.transform.localPosition = new Vector3(-1.0f, 0.55f, 1.6f);
-            wallL.transform.localScale = new Vector3(0.1f, 0.9f, 3.2f);
-            wallL.GetComponent<Renderer>().sharedMaterial = matOrange;
-            StripColliders(wallL);
-            BoxCollider colL = wallL.AddComponent<BoxCollider>();
-            colL.size = new Vector3(0.12f, 0.95f, 3.2f);
-            colL.center = Vector3.zero;
-            colL.sharedMaterial = bedPhysMat;
-
-            // Bed Right Wall
-            GameObject wallR = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            wallR.name = "Bed_Wall_Right";
-            wallR.transform.SetParent(dumpBed.transform, false);
-            wallR.transform.localPosition = new Vector3(1.0f, 0.55f, 1.6f);
-            wallR.transform.localScale = new Vector3(0.1f, 0.9f, 3.2f);
-            wallR.GetComponent<Renderer>().sharedMaterial = matOrange;
-            StripColliders(wallR);
-            BoxCollider colR = wallR.AddComponent<BoxCollider>();
-            colR.size = new Vector3(0.12f, 0.95f, 3.2f);
-            colR.center = Vector3.zero;
-            colR.sharedMaterial = bedPhysMat;
-
-            // Bed Front Wall
-            GameObject wallFront = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            wallFront.name = "Bed_Wall_Front";
-            wallFront.transform.SetParent(dumpBed.transform, false);
-            wallFront.transform.localPosition = new Vector3(0f, 0.75f, 3.2f);
-            wallFront.transform.localScale = new Vector3(2.1f, 1.3f, 0.12f);
-            wallFront.GetComponent<Renderer>().sharedMaterial = matOrange;
-            StripColliders(wallFront);
-            BoxCollider colFront = wallFront.AddComponent<BoxCollider>();
-            colFront.size = new Vector3(2.1f, 1.3f, 0.14f);
-            colFront.center = Vector3.zero;
-            colFront.sharedMaterial = bedPhysMat;
-
-            // Cab protector visor
-            GameObject cabVisor = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            cabVisor.name = "Cab_Protector_Visor";
-            cabVisor.transform.SetParent(dumpBed.transform, false);
-            cabVisor.transform.localPosition = new Vector3(0f, 1.45f, 3.7f);
-            cabVisor.transform.localScale = new Vector3(2.1f, 0.1f, 1.0f);
-            cabVisor.GetComponent<Renderer>().sharedMaterial = matOrange;
-            StripColliders(cabVisor);
-
-            // Tailgate Leaf
-            GameObject tailgatePivot = new GameObject("Tailgate_Pivot");
-            tailgatePivot.transform.SetParent(dumpBed.transform, false);
-            tailgatePivot.transform.localPosition = new Vector3(0f, 0.95f, 0f);
-
-            GameObject tailgate = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            tailgate.name = "Tailgate_Leaf";
-            tailgate.transform.SetParent(tailgatePivot.transform, false);
-            tailgate.transform.localPosition = new Vector3(0f, -0.38f, 0f);
-            tailgate.transform.localScale = new Vector3(2.05f, 0.74f, 0.1f);
-            tailgate.GetComponent<Renderer>().sharedMaterial = matOrange;
-            StripColliders(tailgate);
-            BoxCollider colTail = tailgate.AddComponent<BoxCollider>();
-            colTail.size = new Vector3(2.05f, 0.74f, 0.12f);
-            colTail.center = Vector3.zero;
-            colTail.sharedMaterial = bedPhysMat;
-
-            GameObject camObj = new GameObject("Truck_Camera");
-            camObj.transform.SetParent(truck.transform, false);
-            camObj.transform.localPosition = new Vector3(0f, 3.6f, -6.5f);
-            camObj.transform.localRotation = Quaternion.Euler(18f, 0f, 0f);
-            Camera cam = camObj.AddComponent<Camera>();
-            cam.enabled = false;
-
-            GameObject exitObj = new GameObject("Exit_Point");
-            exitObj.transform.SetParent(truck.transform, false);
-            exitObj.transform.localPosition = new Vector3(-2.4f, 0f, 1.75f);
-
-            DumpTruckController dtc = truck.AddComponent<DumpTruckController>();
-            dtc.dumpBed = bedPivot.transform;
-            dtc.tailgate = tailgatePivot.transform;
-            dtc.frontWheels = frontWheels.ToArray();
-            dtc.rearWheels = rearWheels.ToArray();
-            dtc.vehicleCamera = cam;
-            dtc.exitTransform = exitObj.transform;
-            dtc.maxTiltAngle = 50f;
-            dtc.tiltSpeed = 24f;
+            var hinge = new GameObject("Hood_Hinge").transform;
+            hinge.SetParent(bay, false);
+            hinge.localPosition = new Vector3(0, 0.83f, 0.745f);
+            controller.hood = hinge;
+            hinge.gameObject.AddComponent<MeshFilter>().sharedMesh = Resources.Load<Mesh>("ExcavatorHatch");
+            hinge.gameObject.AddComponent<MeshRenderer>().sharedMaterial = matYellow;
+            Panel(hinge, "Liner", new Vector3(0, -0.411f, -0.127f), new Vector3(1.806f, 0.79f, 0.04f), matDarkMetal);
+            foreach (int side in new[] { -1, 1 })
+            {
+                Panel(hinge, "Rib", new Vector3(side * 0.78f, -0.404f, -0.158f), new Vector3(0.041f, 0.71f, 0.025f), matYellow);
+                Panel(hinge, "Hatch_Edge", new Vector3(side * 0.939f, -0.414f, -0.108f),
+                    new Vector3(0.032f, 0.824f, 0.065f), matDarkMetal);
+            }
+            Panel(hinge, "Grille", new Vector3(0, -0.367f, -0.016f), new Vector3(1.38f, 0.49f, 0.062f), matDarkMetal);
+            for (int i = 0; i < 6; i++)
+                Panel(hinge, "Louvre", new Vector3(0, -0.172f - 0.078f * i, 0.018f), new Vector3(1.35f, 0.025f, 0.046f), matYellow);
+            Panel(hinge, "Handle", new Vector3(0, -0.717f, 0.004f), new Vector3(0.33f, 0.054f, 0.068f), matDarkMetal);
         }
 
         private void BuildExcavator(Transform root)
@@ -1635,8 +1318,12 @@ namespace Task12_16
             {
                 GameObject excReal = Instantiate(prefabReal, root);
                 excReal.name = "Excavator";
-                excReal.transform.localPosition = new Vector3(4.2f, 0.20f, 5.5f);
-                excReal.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+                // Keep the imported cab viewpoint as a transform for the driving camera.
+                foreach (Camera importedCamera in excReal.GetComponentsInChildren<Camera>(true))
+                    importedCamera.enabled = false;
+                // On the east slab with the boom (machine +X) facing west into the diggable pit
+                excReal.transform.localPosition = new Vector3(6.8f, 0.20f, 5.5f);
+                excReal.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
                 excReal.transform.localScale = Vector3.one * 0.95f;
 
                 StripColliders(excReal);
@@ -1669,14 +1356,16 @@ namespace Task12_16
                 }
 
                 BoxCollider underColReal = excReal.AddComponent<BoxCollider>();
-                underColReal.size = new Vector3(4.0f, 0.65f, 2.7f);
-                underColReal.center = new Vector3(0f, 0.325f, 0f);
+                underColReal.size = new Vector3(3.92f, 0.53f, 2.7f);
+                underColReal.center = new Vector3(0f, 0.57f, 0f);
+                excReal.AddComponent<CrawlerTracks>().Initialize(matDarkMetal);
 
                 Transform turret = FindChildDeep(excReal.transform, "TurnAxis");
                 Transform boom = FindChildDeep(excReal.transform, "BoomAxis");
                 Transform stick = FindChildDeep(excReal.transform, "ArmAxis");
                 Transform bucket = FindChildDeep(excReal.transform, "BucketAxis");
 
+                Rigidbody scoopBody = null;
                 if (bucket != null)
                 {
                     GameObject scoopColliderObj = new GameObject("BucketScoopCollider");
@@ -1697,46 +1386,58 @@ namespace Task12_16
                         bounciness = 0.0f
                     };
 
-                    // Floor plate of the scoop
-                    BoxCollider btmCol = scoopColliderObj.AddComponent<BoxCollider>();
-                    btmCol.center = new Vector3(0f, 0.85f, 0.04f);
-                    btmCol.size = new Vector3(1.06f, 0.76f, 0.08f);
-                    btmCol.sharedMaterial = bucketMat;
-
-                    // Back wall of the scoop
-                    BoxCollider backCol = scoopColliderObj.AddComponent<BoxCollider>();
-                    backCol.center = new Vector3(0f, 0.48f, 0.22f);
-                    backCol.size = new Vector3(1.06f, 0.08f, 0.42f);
-                    backCol.sharedMaterial = bucketMat;
-
-                    // Left side cheek
-                    BoxCollider leftCol = scoopColliderObj.AddComponent<BoxCollider>();
-                    leftCol.center = new Vector3(-0.52f, 0.80f, 0.20f);
-                    leftCol.size = new Vector3(0.06f, 0.72f, 0.40f);
-                    leftCol.sharedMaterial = bucketMat;
-
-                    // Right side cheek
-                    BoxCollider rightCol = scoopColliderObj.AddComponent<BoxCollider>();
-                    rightCol.center = new Vector3(0.52f, 0.80f, 0.20f);
-                    rightCol.size = new Vector3(0.06f, 0.72f, 0.40f);
-                    rightCol.sharedMaterial = bucketMat;
-
-                    // Ignore chassis collider
-                    Physics.IgnoreCollision(btmCol, underColReal, true);
-                    Physics.IgnoreCollision(backCol, underColReal, true);
-                    Physics.IgnoreCollision(leftCol, underColReal, true);
-                    Physics.IgnoreCollision(rightCol, underColReal, true);
-
-                    // Ignore site terrain & ground slab colliders
-                    Collider[] sceneCols = root.GetComponentsInChildren<Collider>(true);
-                    for (int c = 0; c < sceneCols.Length; c++)
+                    // Scoop shell matching the FBX bucket: a C-shaped arc from the pin (origin) round the back (+Z) to the teeth (+Y),
+                    // closed by two side cheeks. The open face points to local -Z, so curled-in soil rests on the arc.
+                    var scoopCols = new List<Collider>();
+                    const int arcSegments = 6;
+                    float halfLip = ExcavatorController.FBX_BUCKET_LIP_Y * 0.5f;
+                    float backZ = ExcavatorController.FBX_BUCKET_BACK_Z;
+                    float halfW = ExcavatorController.FBX_BUCKET_HALF_WIDTH;
+                    for (int s = 0; s < arcSegments; s++)
                     {
-                        if (sceneCols[c] == null || sceneCols[c].GetComponent<GranularItem>() != null) continue;
-                        Physics.IgnoreCollision(btmCol, sceneCols[c], true);
-                        Physics.IgnoreCollision(backCol, sceneCols[c], true);
-                        Physics.IgnoreCollision(leftCol, sceneCols[c], true);
-                        Physics.IgnoreCollision(rightCol, sceneCols[c], true);
+                        float t0 = Mathf.Lerp(-90f, 90f, (float)s / arcSegments) * Mathf.Deg2Rad;
+                        float t1 = Mathf.Lerp(-90f, 90f, (float)(s + 1) / arcSegments) * Mathf.Deg2Rad;
+                        Vector3 p0 = new Vector3(0f, halfLip + halfLip * Mathf.Sin(t0), backZ * Mathf.Cos(t0));
+                        Vector3 p1 = new Vector3(0f, halfLip + halfLip * Mathf.Sin(t1), backZ * Mathf.Cos(t1));
+                        Vector3 seg = p1 - p0;
+                        Vector3 mid = (p0 + p1) * 0.5f;
+                        Vector3 outward = (mid - new Vector3(0f, halfLip, 0f)).normalized;
+
+                        GameObject plate = new GameObject("Scoop_Arc_" + s);
+                        plate.transform.SetParent(scoopColliderObj.transform, false);
+                        plate.transform.localPosition = mid + outward * 0.04f;
+                        plate.transform.localRotation = Quaternion.Euler(Mathf.Atan2(seg.z, seg.y) * Mathf.Rad2Deg, 0f, 0f);
+                        BoxCollider pc = plate.AddComponent<BoxCollider>();
+                        pc.size = new Vector3(halfW * 2f + 0.08f, seg.magnitude + 0.06f, 0.08f);
+                        pc.sharedMaterial = bucketMat;
+                        scoopCols.Add(pc);
                     }
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        BoxCollider cheek = scoopColliderObj.AddComponent<BoxCollider>();
+                        cheek.center = new Vector3(side * (halfW + 0.04f), halfLip, backZ * 0.5f);
+                        cheek.size = new Vector3(0.06f, halfLip * 2f, backZ);
+                        cheek.sharedMaterial = bucketMat;
+                        scoopCols.Add(cheek);
+                    }
+
+                    // Ignore chassis collider and site terrain & ground slab colliders (ExcavatorController handles ground contact)
+                    Collider[] sceneCols = root.GetComponentsInChildren<Collider>(true);
+                    for (int sc = 0; sc < scoopCols.Count; sc++)
+                    {
+                        Physics.IgnoreCollision(scoopCols[sc], underColReal, true);
+                        for (int c = 0; c < sceneCols.Length; c++)
+                        {
+                            if (sceneCols[c] == null || sceneCols[c].GetComponent<GranularItem>() != null) continue;
+                            Physics.IgnoreCollision(scoopCols[sc], sceneCols[c], true);
+                        }
+                    }
+
+                    // Detach from the arm hierarchy: ExcavatorController drives it with MovePosition/MoveRotation in FixedUpdate,
+                    // so PhysX knows the scoop's real velocity instead of teleporting it through the soil chunks every frame
+                    scoopColliderObj.transform.SetParent(root, true);
+                    scoopRb.interpolation = RigidbodyInterpolation.Interpolate;
+                    scoopBody = scoopRb;
                 }
 
                 GameObject camObj = new GameObject("Excavator_Camera");
@@ -1752,19 +1453,21 @@ namespace Task12_16
 
                 ExcavatorController ec = excReal.AddComponent<ExcavatorController>();
                 ec.isFbxRig = true;
+                BuildEngineBay(turret, ec);
                 ec.turret = turret;
                 ec.boom = boom;
                 ec.stick = stick;
                 ec.bucket = bucket;
+                ec.bucketScoop = scoopBody;
                 ec.chassisCollider = underColReal;
                 ec.vehicleCamera = cam;
                 ec.exitTransform = exitObj.transform;
 
                 ec.currentTurretYaw = 0f;
-                // Natural travel position matching user reference screenshot
-                ec.currentBoomAngle = -20f;
-                ec.currentStickAngle = 16f;
-                ec.currentBucketAngle = 12f;
+                // Travel pose: boom raised, bucket well clear of the ground (positive boom angle = up on this rig)
+                ec.currentBoomAngle = 25f;
+                ec.currentStickAngle = 10f;
+                ec.currentBucketAngle = 10f;
 
                 ec.InitializeJoints();
                 return;
@@ -2002,11 +1705,13 @@ namespace Task12_16
             ladder.transform.localPosition = new Vector3(0.95f, 12f, 0f);
             ladder.transform.localScale = new Vector3(0.12f, 23f, 0.45f);
             ladder.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-            Object.Destroy(ladder.GetComponent<Collider>());
+            RemoveCollider(ladder.GetComponent<Collider>());
 
             GameObject slewingUnit = new GameObject("Slewing_Jib_Unit");
             slewingUnit.transform.SetParent(crane.transform, false);
             slewingUnit.transform.localPosition = new Vector3(0f, 24f, 0f);
+            CreateWall("Slewing_Platform", slewingUnit.transform, new Vector3(0f, 0.25f, 0f),
+                new Vector3(2.2f, 0.7f, 2.2f), matYellow);
 
             GameObject cab = GameObject.CreatePrimitive(PrimitiveType.Cube);
             cab.name = "Operator_Cabin";
@@ -2021,21 +1726,15 @@ namespace Task12_16
             cabGlass.transform.localPosition = new Vector3(0f, 0.15f, 0.52f);
             cabGlass.transform.localScale = new Vector3(0.9f, 0.75f, 0.05f);
             cabGlass.GetComponent<Renderer>().sharedMaterial = matGlass;
-            Object.Destroy(cabGlass.GetComponent<Collider>());
+            RemoveCollider(cabGlass.GetComponent<Collider>());
 
-            GameObject jibBoom = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            jibBoom.name = "Working_Jib";
-            jibBoom.transform.SetParent(slewingUnit.transform, false);
-            jibBoom.transform.localPosition = new Vector3(0f, 1.2f, 12.5f);
-            jibBoom.transform.localScale = new Vector3(1.1f, 1.2f, 25f);
-            jibBoom.GetComponent<Renderer>().sharedMaterial = matYellow;
-
-            GameObject counterJib = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            counterJib.name = "Counter_Jib";
-            counterJib.transform.SetParent(slewingUnit.transform, false);
-            counterJib.transform.localPosition = new Vector3(0f, 1.2f, -4.5f);
-            counterJib.transform.localScale = new Vector3(1.1f, 1.2f, 9f);
-            counterJib.GetComponent<Renderer>().sharedMaterial = matYellow;
+            var jib = new GameObject("Working_Jib");
+            jib.transform.SetParent(slewingUnit.transform, false);
+            jib.AddComponent<MeshFilter>().sharedMesh = ConstructionMeshFactory.CreateCraneJib();
+            jib.AddComponent<MeshRenderer>().sharedMaterial = matYellow;
+            BoxCollider jibCollider = jib.AddComponent<BoxCollider>();
+            jibCollider.center = new Vector3(0f, 1.2f, 8f);
+            jibCollider.size = new Vector3(1.1f, 1.2f, 34f);
 
             GameObject counterWeight = GameObject.CreatePrimitive(PrimitiveType.Cube);
             counterWeight.name = "Counter_Weight";
@@ -2050,7 +1749,7 @@ namespace Task12_16
             topApex.transform.localPosition = new Vector3(0f, 3.8f, 0f);
             topApex.transform.localScale = new Vector3(0.18f, 2.2f, 0.18f);
             topApex.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-            Object.Destroy(topApex.GetComponent<Collider>());
+            RemoveCollider(topApex.GetComponent<Collider>());
 
             GameObject beaconObj = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             beaconObj.name = "Crane_Top_Beacon";
@@ -2058,7 +1757,7 @@ namespace Task12_16
             beaconObj.transform.localPosition = new Vector3(0f, 6.1f, 0f);
             beaconObj.transform.localScale = new Vector3(0.25f, 0.18f, 0.25f);
             beaconObj.GetComponent<Renderer>().sharedMaterial = matOrange;
-            Object.Destroy(beaconObj.GetComponent<Collider>());
+            RemoveCollider(beaconObj.GetComponent<Collider>());
 
             GameObject beaconLight = new GameObject("Beacon_Light");
             beaconLight.transform.SetParent(beaconObj.transform, false);
@@ -2077,7 +1776,7 @@ namespace Task12_16
             trolley.transform.localPosition = new Vector3(0f, 0.5f, 8f);
             trolley.transform.localScale = new Vector3(0.95f, 0.35f, 1.1f);
             trolley.GetComponent<Renderer>().sharedMaterial = matDarkMetal;
-            Object.Destroy(trolley.GetComponent<Collider>());
+            RemoveCollider(trolley.GetComponent<Collider>());
 
             GameObject hook = GameObject.CreatePrimitive(PrimitiveType.Cube);
             hook.name = "Hook_Block";
@@ -2118,6 +1817,10 @@ namespace Task12_16
             tcc.jib = slewingUnit.transform;
             tcc.trolley = trolley.transform;
             tcc.hook = hook.transform;
+            tcc.cableRenderer = trolley.AddComponent<LineRenderer>();
+            tcc.cableRenderer.sharedMaterial = matDarkMetal;
+            tcc.cableRenderer.widthMultiplier = 0.05f;
+            tcc.cableRenderer.SetPositions(new[] { trolley.transform.position, hook.transform.position });
             tcc.vehicleCamera = cabinCam;
             tcc.hookCamera = hookCam;
             tcc.exitTransform = exitObj.transform;
@@ -2137,6 +1840,7 @@ namespace Task12_16
             {
                 Collider[] cols = exc.GetComponentsInChildren<Collider>();
                 Transform bucket = exc.Find("Turret/Boom_Pivot/Stick_Pivot/Bucket_Pivot");
+                if (bucket == null) bucket = FindChildDeep(exc, "BucketAxis"); // FBX rig
                 for (int i = 0; i < cols.Length; i++)
                 {
                     if (cols[i] == null) continue;
@@ -2150,7 +1854,7 @@ namespace Task12_16
             if (dozer != null)
             {
                 Collider[] cols = dozer.GetComponentsInChildren<Collider>();
-                Transform blade = dozer.Find("Bulldozer_Blade_Assembly");
+                Transform blade = dozer.Find("Model/bulldozer_blade");
                 for (int i = 0; i < cols.Length; i++)
                 {
                     if (cols[i] == null) continue;
@@ -2164,7 +1868,7 @@ namespace Task12_16
             if (truck != null)
             {
                 Collider[] cols = truck.GetComponentsInChildren<Collider>();
-                Transform bed = truck.Find("Dump_Bed_Pivot");
+                Transform bed = truck.Find("bed");
                 for (int i = 0; i < cols.Length; i++)
                 {
                     if (cols[i] == null) continue;

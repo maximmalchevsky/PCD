@@ -6,130 +6,72 @@ namespace Task12_16
     public class BulldozerController : VehicleBase
     {
         public Transform bladeTransform;
-        public Transform[] wheels;
-        public float driveSpeed = 7.5f;
+        public Transform edge;
+        public float driveSpeed = 4.5f;
         public float steerSpeed = 48f;
         public float bladeSpeed = 0.9f;
-        public float bladeMin = 0.08f;
-        public float bladeMax = 1.45f;
-        public float currentBladeHeight = 0.15f;
-
-        private Rigidbody rb;
-        private Vector3 initialBladeLocalPos;
+        public float currentBladeHeight;
+        private Quaternion restRotation;
+        private Vector3 previousEdge;
+        private float movingSoilUntil;
 
         protected override void Start()
         {
             vehicleName = "Бульдозер";
             base.Start();
+            vehicleRb.mass = 9500f;
+            vehicleRb.linearDamping = 1.5f;
+            vehicleRb.angularDamping = 4f;
+            vehicleRb.centerOfMass = new Vector3(0, 0.45f, 0);
+            restRotation = bladeTransform.localRotation;
+            previousEdge = edge.position;
+            if (DiggableEarth.Instance != null)
+                DiggableEarth.Instance.RegisterBlade(edge.GetComponent<Collider>());
+        }
 
-            rb = GetComponent<Rigidbody>();
-            if (rb != null)
-            {
-                rb.mass = 9500f;
-                rb.linearDamping = 2.0f;
-                rb.angularDamping = 4.0f;
-                rb.centerOfMass = new Vector3(0f, -0.6f, 0f);
-                rb.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
-                rb.isKinematic = true;
-            }
-
-            if (bladeTransform != null)
-            {
-                initialBladeLocalPos = bladeTransform.localPosition;
-                currentBladeHeight = initialBladeLocalPos.y;
-            }
+        public void SetBladeHeight(float height)
+        {
+            currentBladeHeight = Mathf.Clamp(height, 0f, 1.15f);
+            // The imported push arms pivot 2.72 m behind the cutting edge.
+            float angle = Mathf.Asin(currentBladeHeight / 2.72f) * Mathf.Rad2Deg;
+            bladeTransform.localRotation = restRotation * Quaternion.Euler(-angle, 0, 0);
         }
 
         protected override void Update()
         {
             base.Update();
-
-            if (!isPlayerInside)
-            {
-                if (transform.position.y > 0.35f)
-                {
-                    transform.position = new Vector3(transform.position.x, 0.22f, transform.position.z);
-                    if (rb != null)
-                    {
-                        rb.linearVelocity = Vector3.zero;
-                        rb.angularVelocity = Vector3.zero;
-                    }
-                }
-                return;
-            }
-
-            if (Input.GetKey(KeyCode.R))
-            {
-                currentBladeHeight += bladeSpeed * Time.deltaTime;
-            }
-            else if (Input.GetKey(KeyCode.F))
-            {
-                currentBladeHeight -= bladeSpeed * Time.deltaTime;
-            }
-
-            currentBladeHeight = Mathf.Clamp(currentBladeHeight, bladeMin, bladeMax);
-
-            if (bladeTransform != null)
-            {
-                bladeTransform.localPosition = new Vector3(initialBladeLocalPos.x, currentBladeHeight, initialBladeLocalPos.z);
-            }
+            if (!isPlayerInside) return;
+            if (Input.GetKey(KeyCode.R)) SetBladeHeight(currentBladeHeight + bladeSpeed * Time.deltaTime);
+            else if (Input.GetKey(KeyCode.F)) SetBladeHeight(currentBladeHeight - bladeSpeed * Time.deltaTime);
         }
 
         void FixedUpdate()
         {
-            if (!isPlayerInside || rb == null) return;
+            if (!isPlayerInside || vehicleRb == null) return;
+            Drive(Input.GetAxisRaw("Vertical"), Input.GetAxisRaw("Horizontal"));
+        }
 
-            // Strict upright stabilization: guarantee zero pitch and zero roll
-            Vector3 euler = transform.eulerAngles;
-            rb.rotation = Quaternion.Euler(0f, euler.y, 0f);
-            rb.angularVelocity = new Vector3(0f, rb.angularVelocity.y, 0f);
-
-            float clampedVy = Mathf.Min(0f, rb.linearVelocity.y);
-            if (transform.position.y > 0.35f)
+        public void Drive(float vertical, float steering)
+        {
+            if (!isPlayerInside || vehicleRb == null) return;
+            Vector3 direction = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+            float distance = Vector3.Dot(edge.position - previousEdge, direction);
+            previousEdge = edge.position;
+            if (distance > 0.0001f && distance < 0.5f && DiggableEarth.Instance != null)
             {
-                transform.position = new Vector3(transform.position.x, 0.22f, transform.position.z);
-                clampedVy = 0f;
+                float moved = DiggableEarth.Instance.PushWithBlade(edge.position, direction, transform.right, distance);
+                if (moved > 0.00001f) movingSoilUntil = Time.time + 0.32f;
             }
-
-            float vert = 0f;
-            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) vert += 1f;
-            if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) vert -= 1f;
-            if (Mathf.Abs(vert) < 0.01f) vert = Input.GetAxis("Vertical");
-
-            float horiz = 0f;
-            if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) horiz -= 1f;
-            if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) horiz += 1f;
-            if (Mathf.Abs(horiz) < 0.01f) horiz = Input.GetAxis("Horizontal");
-
-            Vector3 moveTarget = transform.forward * (vert * driveSpeed);
-            rb.linearVelocity = new Vector3(moveTarget.x, clampedVy, moveTarget.z);
-
-            if (Mathf.Abs(horiz) > 0.01f)
-            {
-                float turnDir = vert < -0.05f ? -horiz : horiz;
-                Quaternion turn = Quaternion.Euler(0f, turnDir * steerSpeed * Time.fixedDeltaTime, 0f);
-                rb.MoveRotation(rb.rotation * turn);
-            }
-
-            if (wheels != null && Mathf.Abs(vert) > 0.05f)
-            {
-                float rotAngle = vert * driveSpeed * Time.fixedDeltaTime * 140f;
-                for (int i = 0; i < wheels.Length; i++)
-                {
-                    if (wheels[i] != null) wheels[i].Rotate(Vector3.right, rotAngle, Space.Self);
-                }
-            }
+            float speed = Time.time < movingSoilUntil ? driveSpeed * 0.55f : driveSpeed;
+            FollowTerrain(vertical * speed, (vertical < -0.05f ? -steering : steering) * steerSpeed, false, true);
         }
 
         protected override void OnGUI()
         {
             base.OnGUI();
-
-            if (isPlayerInside)
-            {
-                string info = "W / S — Движение вперед / назад  |  A / D — Руление\nR / F — Поднять / опустить отвал  |  Текущая высота отвала: " + currentBladeHeight.ToString("F2") + " м";
-                DrawVehicleHUD(info);
-            }
+            if (!isPlayerInside) return;
+            string state = Time.time < movingSoilUntil ? "Сдвигаем грунт" : $"Высота отвала {currentBladeHeight:F2} м";
+            DrawVehicleHUD(state + "\nWASD — ехать     R — поднять отвал     F — опустить");
         }
     }
 }

@@ -50,6 +50,7 @@ namespace Task8_11
 
         void Update()
         {
+            if (Task12_16.DieselInspection.InputBlocked) return;
             if (Task12_16.VehicleBase.GetActiveVehicle() != null) return;
             if (playerCamera == null || !playerCamera.enabled) return;
 
@@ -61,7 +62,8 @@ namespace Task8_11
 
             if (Input.GetKeyDown(KeyCode.H))
             {
-                showHelp = !showHelp;
+                var excavator = Object.FindAnyObjectByType<Task12_16.ExcavatorController>();
+                if (excavator == null || !excavator.NearHood) showHelp = !showHelp;
             }
 
             if (Input.GetKeyDown(KeyCode.T))
@@ -381,6 +383,7 @@ namespace Task8_11
 
         void OnGUI()
         {
+            if (Task12_16.DieselInspection.InputBlocked) return;
             if (playerCamera == null || !playerCamera.enabled) return;
 
             float cx = Screen.width * 0.5f;
@@ -659,11 +662,16 @@ namespace Task8_11
                 MeshFilter mf = rend.GetComponent<MeshFilter>();
                 if (mf != null && mf.sharedMesh != null)
                 {
-                    Vector3[] verts = mf.sharedMesh.vertices;
+                    // Use the mesh's local bounds corners: imported models are not Read/Write enabled, so .vertices is not accessible
+                    Bounds mb = mf.sharedMesh.bounds;
                     Matrix4x4 l2p = w2l * rend.transform.localToWorldMatrix;
-                    for (int v = 0; v < verts.Length; v++)
+                    for (int v = 0; v < 8; v++)
                     {
-                        Vector3 pt = l2p.MultiplyPoint3x4(verts[v]);
+                        Vector3 corner = new Vector3(
+                            (v & 1) == 0 ? mb.min.x : mb.max.x,
+                            (v & 2) == 0 ? mb.min.y : mb.max.y,
+                            (v & 4) == 0 ? mb.min.z : mb.max.z);
+                        Vector3 pt = l2p.MultiplyPoint3x4(corner);
                         if (!hasPoint)
                         {
                             min = pt;
